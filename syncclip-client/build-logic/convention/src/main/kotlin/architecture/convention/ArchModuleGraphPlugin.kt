@@ -181,13 +181,13 @@ object ModuleRules {
                 "Общий контракт переносится в core."
         }
 
-        // INV-01: фича не зависит от composition root
-        if (fromFeature != null && to == APP) {
-            return "$from -> $to нарушает INV-01: фича не должна зависеть от :app."
+        // INV-01: фича не зависит от composition root (в том числе от :app:common)
+        if (fromFeature != null && isApp(to)) {
+            return "$from -> $to нарушает INV-01: фича не должна зависеть от :app или :app:*."
         }
 
         // INV-03: core не зависит от feature и app
-        if (isCore(from) && (toFeature != null || to == APP)) {
+        if (isCore(from) && (toFeature != null || isApp(to))) {
             return "$from -> $to нарушает INV-03: core-модуль не должен зависеть от фичи или :app."
         }
 
@@ -228,6 +228,10 @@ object ModuleRules {
         val segments = path.removePrefix(":").split(":")
         return segments.size >= 2 && segments[0] == CORE
     }
+
+    /** `:app` и любой его подмодуль: `:app:common`, `:app:androidApp` и т. д. */
+    private fun isApp(path: String): Boolean =
+        path == APP || path.startsWith("$APP:")
 
     private fun lastSegment(path: String): String =
         path.removePrefix(":").split(":").last()
