@@ -11,6 +11,7 @@ kotlin {
             // api здесь выносил DAO в ABI фичи, хотя публичная поверхность —
             // только NavEntry и Koin-модуль (INV-26).
             implementation(project(":core:database"))
+            implementation(project(":core:platform"))
             implementation(project(":core:datastore"))
             implementation(project(":core:cache"))
             implementation(project(":core:clipboard"))

@@ -7,6 +7,7 @@ import io.github.slavikjunior.syncclip.core.clipboard.TargetedClipboardSender
 import io.github.slavikjunior.syncclip.core.clipboard.TargetedSendResult
 import io.github.slavikjunior.syncclip.core.datastore.ClipboardSettings
 import io.github.slavikjunior.syncclip.core.datastore.ClipboardSettingsStore
+import io.github.slavikjunior.syncclip.core.platform.ignoreFailure
 import io.github.slavikjunior.syncclip.feature.history.impl.domain.model.HistoryEntry
 import io.github.slavikjunior.syncclip.feature.history.impl.domain.model.HistoryEntryType
 import io.github.slavikjunior.syncclip.feature.history.impl.domain.repository.HistoryRepository
@@ -159,12 +160,16 @@ internal class HistoryViewModel(
             val nowMillis = Clock.System.now().toEpochMilliseconds()
             // US-021: просроченные чувствительные записи удаляются при открытии
             // экрана — отдельного планировщика нет, а данные не копятся.
-            runCatching { repository.clearExpiredSensitive(nowMillis) }
+            ignoreFailure("HistoryViewModel.clearExpiredSensitive") {
+                repository.clearExpiredSensitive(nowMillis)
+            }
             // FR-4.3: лимиты берутся из настроек; без них — значения паспорта.
             val limits = settings?.current() ?: ClipboardSettings()
             val cutoff = nowMillis - limits.ttlHours * 60L * 60L * 1000L
             // Вытеснение — обслуживание истории: его сбой не должен ронять экран.
-            runCatching { repository.evictExpired(cutoff, limits.maxEntries) }
+            ignoreFailure("HistoryViewModel.evictExpired") {
+                repository.evictExpired(cutoff, limits.maxEntries)
+            }
         }
     }
 
