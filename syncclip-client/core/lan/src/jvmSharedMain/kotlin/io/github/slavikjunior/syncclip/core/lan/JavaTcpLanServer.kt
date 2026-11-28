@@ -1,5 +1,7 @@
 package io.github.slavikjunior.syncclip.core.lan
 
+import io.github.slavikjunior.syncclip.core.platform.FailureLog
+import io.github.slavikjunior.syncclip.core.platform.ignoreFailure
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -61,17 +63,18 @@ internal class JavaTcpLanServer(
                         val stream = try {
                             JavaLanRawStream(client)
                         } catch (_: Exception) {
-                            runCatching { client.close() }
+                            ignoreFailure("JavaTcpLanServer.accept") { client.close() }
                             return@launch
                         }
                         try {
                             handle(stream)
                         } catch (cancel: CancellationException) {
                             throw cancel
-                        } catch (_: Exception) {
+                        } catch (error: Exception) {
                             // Ошибка обработчика одного пира не должна уходить в
                             // scope без обработчика: это UncaughtException → краш
                             // процесса на Android.
+                            FailureLog.report("JavaTcpLanServer.handle", error)
                         } finally {
                             stream.close()
                         }
@@ -88,7 +91,7 @@ internal class JavaTcpLanServer(
     private fun stopInternal() {
         acceptJob?.cancel()
         acceptJob = null
-        runCatching { serverSocket?.close() }
+        ignoreFailure("JavaTcpLanServer.stop") { serverSocket?.close() }
         serverSocket = null
     }
 

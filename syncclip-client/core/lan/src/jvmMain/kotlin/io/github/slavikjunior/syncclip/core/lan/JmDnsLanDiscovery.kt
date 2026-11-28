@@ -1,5 +1,6 @@
 package io.github.slavikjunior.syncclip.core.lan
 
+import io.github.slavikjunior.syncclip.core.platform.ignoreFailure
 import javax.jmdns.JmDNS
 import javax.jmdns.ServiceEvent
 import javax.jmdns.ServiceInfo
@@ -68,9 +69,13 @@ internal class JmDnsLanDiscovery(
 
     override suspend fun stop() = withContext(Dispatchers.IO) {
         val instance = jmDns ?: return@withContext
-        listener?.let { runCatching { instance.removeServiceListener(SERVICE_TYPE, it) } }
-        registered?.let { runCatching { instance.unregisterService(it) } }
-        runCatching { instance.close() }
+        listener?.let { service ->
+            ignoreFailure("JmDnsLanDiscovery.stop") { instance.removeServiceListener(SERVICE_TYPE, service) }
+        }
+        registered?.let { service ->
+            ignoreFailure("JmDnsLanDiscovery.stop") { instance.unregisterService(service) }
+        }
+        ignoreFailure("JmDnsLanDiscovery.stop") { instance.close() }
         jmDns = null
         listener = null
         registered = null

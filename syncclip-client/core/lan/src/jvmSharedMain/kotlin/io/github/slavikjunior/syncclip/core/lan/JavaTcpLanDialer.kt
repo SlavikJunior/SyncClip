@@ -1,5 +1,6 @@
 package io.github.slavikjunior.syncclip.core.lan
 
+import io.github.slavikjunior.syncclip.core.platform.ignoreFailure
 import java.net.InetSocketAddress
 import java.net.Socket
 import kotlinx.coroutines.CancellationException
@@ -24,14 +25,14 @@ internal class JavaTcpLanDialer : LanDialer {
             created.soTimeout = budget
             JavaLanRawStream(created)
         } catch (cancel: CancellationException) {
-            runCatching { socket?.close() }
+            ignoreFailure("JavaTcpLanDialer.dial") { socket?.close() }
             throw cancel
         } catch (_: Exception) {
             // Пир исчез из сети, но остался в mDNS-кэше (или кончились
             // дескрипторы): без закрытия сокета каждая неудачная попытка теряла
             // бы файловый дескриптор, и после нескольких сотен копирований
             // приложение упиралось бы в EMFILE.
-            runCatching { socket?.close() }
+            ignoreFailure("JavaTcpLanDialer.dial") { socket?.close() }
             null
         }
     }

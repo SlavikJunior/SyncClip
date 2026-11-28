@@ -1,5 +1,6 @@
 package io.github.slavikjunior.syncclip.core.lan
 
+import io.github.slavikjunior.syncclip.core.platform.ignoreFailure
 import java.io.IOException
 import java.net.Socket
 import kotlinx.coroutines.Dispatchers
@@ -48,6 +49,6 @@ internal class JavaLanRawStream(
 
     override suspend fun close() {
         // Пир мог закрыть соединение первым — это штатное завершение.
-        runCatching { socket.close() }
+        ignoreFailure("JavaLanRawStream.close") { socket.close() }
     }
 }

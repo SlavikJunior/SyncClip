@@ -1,5 +1,6 @@
 package io.github.slavikjunior.syncclip.core.lan
 
+import io.github.slavikjunior.syncclip.core.platform.FailureLog
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.convert
@@ -99,9 +100,10 @@ internal class IosPosixLanServer : LanServer {
                                 handle(stream)
                             } catch (cancel: CancellationException) {
                                 throw cancel
-                            } catch (_: Exception) {
+                            } catch (error: Exception) {
                                 // Сбой обработчика одного пира не должен ронять
                                 // scope без CoroutineExceptionHandler.
+                                FailureLog.report("IosPosixLanServer.handle", error)
                             } finally {
                                 stream.close()
                             }

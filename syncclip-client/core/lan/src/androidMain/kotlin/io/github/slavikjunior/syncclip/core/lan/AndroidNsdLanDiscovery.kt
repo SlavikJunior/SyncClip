@@ -3,6 +3,7 @@ package io.github.slavikjunior.syncclip.core.lan
 import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import io.github.slavikjunior.syncclip.core.platform.ignoreFailure
 import java.util.ArrayDeque
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -80,8 +81,12 @@ internal class AndroidNsdLanDiscovery(
     }
 
     override suspend fun stop() = withContext(Dispatchers.Main) {
-        discovery?.let { runCatching { manager.stopServiceDiscovery(it) } }
-        registration?.let { runCatching { manager.unregisterService(it) } }
+        discovery?.let { service ->
+            ignoreFailure("AndroidNsdLanDiscovery.stop") { manager.stopServiceDiscovery(service) }
+        }
+        registration?.let { service ->
+            ignoreFailure("AndroidNsdLanDiscovery.stop") { manager.unregisterService(service) }
+        }
         discovery = null
         registration = null
         synchronized(queue) {
