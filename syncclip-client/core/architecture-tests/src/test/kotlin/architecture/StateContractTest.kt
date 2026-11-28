@@ -2,6 +2,7 @@ package architecture
 
 import com.lemonappdev.konsist.api.ext.list.*
 import com.lemonappdev.konsist.api.verify.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 /**
@@ -36,6 +37,37 @@ class StateContractTest {
                 property.hasPublicOrDefaultModifier &&
                     property.text.contains("MutableStateFlow")
             }
+        }
+    }
+
+    @Test
+    fun `screen has exactly one public state flow`() {
+        Coverage.report("StateContractTest.singleStateFlow", "держатели состояния", stateHolders.size)
+
+        // INV-08: экран читает состояние из одного источника. Два публичных
+        // StateFlow — это два источника правды: UI обязан подписываться на оба,
+        // а порядок их обновления становится частью контракта экрана.
+        val findings = stateHolders.mapNotNull { holder ->
+            val publicFlows = holder.properties().filter { property ->
+                property.hasPublicOrDefaultModifier &&
+                    property.text.contains("StateFlow") &&
+                    !property.text.contains("MutableStateFlow")
+            }
+            if (publicFlows.size > 1) {
+                "${holder.location}: ${holder.name} → " +
+                    publicFlows.joinToString { it.name }
+            } else {
+                null
+            }
+        }
+        if (findings.isNotEmpty()) {
+            fail(
+                buildString {
+                    appendLine("INV-08: у держателя состояния больше одного публичного StateFlow — ${findings.size} шт.")
+                    findings.forEach { appendLine("  - $it") }
+                    appendLine("Соберите поля в один UiState и отдайте `val state: StateFlow<...>`.")
+                },
+            )
         }
     }
 
