@@ -4,6 +4,7 @@ import com.github.kwhat.jnativehook.GlobalScreen
 import com.github.kwhat.jnativehook.keyboard.NativeKeyAdapter
 import com.github.kwhat.jnativehook.keyboard.NativeKeyEvent
 import com.github.kwhat.jnativehook.keyboard.NativeKeyListener
+import io.github.slavikjunior.syncclip.core.platform.ignoreFailure
 
 /**
  * Глобальный хоткей через JNativeHook.
@@ -42,7 +43,7 @@ internal class GlobalHotkey(
         listener?.let { GlobalScreen.removeNativeKeyListener(it) }
         listener = null
         if (registered) {
-            runCatching { GlobalScreen.unregisterNativeHook() }
+            ignoreFailure("GlobalHotkey.stop") { GlobalScreen.unregisterNativeHook() }
             registered = false
         }
     }

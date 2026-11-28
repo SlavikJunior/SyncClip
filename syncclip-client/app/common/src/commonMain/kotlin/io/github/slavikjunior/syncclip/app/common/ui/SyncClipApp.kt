@@ -46,6 +46,8 @@ import io.github.slavikjunior.syncclip.core.designsystem.theme.ThemePreset
 import io.github.slavikjunior.syncclip.core.designsystem.theme.ThemeState
 import io.github.slavikjunior.syncclip.core.firebase.PushTokenSource
 import io.github.slavikjunior.syncclip.core.platform.BiometricAuthenticator
+import io.github.slavikjunior.syncclip.core.platform.FailureLog
+import io.github.slavikjunior.syncclip.core.platform.ignoreFailure
 import io.github.slavikjunior.syncclip.feature.auth.api.PushTokenRegistrar
 import io.github.slavikjunior.syncclip.feature.auth.api.navigation.AuthRoute
 import io.github.slavikjunior.syncclip.feature.auth.impl.authNavEntry
@@ -100,7 +102,7 @@ public fun SyncClipApp() {
         fontScale = settings.appearance.toFontScale()
         // Биометрия настраивается до первого показа контента: платформа иначе
         // не знает, блокировать ли приложение при возврате из фона.
-        runCatching {
+        ignoreFailure("SyncClipApp.biometrics") {
             biometrics.configure(
                 enabled = settings.security.biometricLock,
                 timeoutMinutes = settings.security.timeoutMinutes,
@@ -134,12 +136,12 @@ public fun SyncClipApp() {
         if (sessionState is SessionState.SignedIn) {
             // Регистрация push — best-effort: сбой DataStore/IPC при чтении
             // идентичности не должен ронять приложение сразу после входа.
-            runCatching { pushRegistrar.registerCurrentToken() }
+            ignoreFailure("SyncClipApp.push") { pushRegistrar.registerCurrentToken() }
             pushTokens.tokens
                 // Сбой платформенного источника токенов не должен ронять
                 // композицию: push — вспомогательный канал доставки.
-                .catch { }
-                .collect { runCatching { pushRegistrar.registerCurrentToken() } }
+                .catch { error -> FailureLog.report("SyncClipApp.pushTokens", error) }
+                .collect { ignoreFailure("SyncClipApp.push") { pushRegistrar.registerCurrentToken() } }
         }
     }
 
@@ -148,14 +150,16 @@ public fun SyncClipApp() {
     val onThemeChange: (ThemeState) -> Unit = { updated ->
         theme = updated
         scope.launch {
-            runCatching { appSettingsStore.setTheme(updated.mode.name, updated.preset.name) }
+            ignoreFailure("SyncClipApp.theme") {
+                appSettingsStore.setTheme(updated.mode.name, updated.preset.name)
+            }
         }
     }
     val onRegenerateRandomTheme: () -> Unit = {
         val seed = RandomTheme.newSeed()
         theme = theme.copy(preset = ThemePreset.RANDOM, randomSeed = seed)
         scope.launch {
-            runCatching {
+            ignoreFailure("SyncClipApp.randomTheme") {
                 appSettingsStore.setTheme(theme.mode.name, ThemePreset.RANDOM.name)
                 appSettingsStore.setRandomThemeSeed(seed)
             }
@@ -163,7 +167,9 @@ public fun SyncClipApp() {
     }
     val onFontScaleChange: (FontScale) -> Unit = { scale ->
         fontScale = scale
-        scope.launch { runCatching { appSettingsStore.setFontScale(scale.multiplier) } }
+        scope.launch {
+            ignoreFailure("SyncClipApp.fontScale") { appSettingsStore.setFontScale(scale.multiplier) }
+        }
     }
 
     SyncClipTheme(theme = theme, fontScale = fontScale.multiplier) {

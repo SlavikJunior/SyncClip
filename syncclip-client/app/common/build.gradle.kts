@@ -12,6 +12,7 @@ kotlin {
             implementation(project(":core:designsystem"))
             implementation(project(":core:di"))
             implementation(project(":core:datastore"))
+            implementation(project(":core:platform"))
             implementation(project(":core:firebase"))
             implementation(project(":shared:model"))
             implementation(project(":feature:auth:api"))

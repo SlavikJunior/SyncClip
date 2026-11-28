@@ -28,6 +28,7 @@ import io.github.slavikjunior.syncclip.app.common.ui.TrayLabels
 import io.github.slavikjunior.syncclip.app.desktop.documents.DesktopDocumentGateway
 import io.github.slavikjunior.syncclip.app.desktop.theme.SyncClipTrayIcon
 import io.github.slavikjunior.syncclip.core.platform.DocumentGateway
+import io.github.slavikjunior.syncclip.core.platform.ignoreFailure
 import org.koin.core.context.loadKoinModules
 import org.koin.core.context.startKoin
 import org.koin.dsl.module
@@ -90,7 +91,9 @@ fun main() {
                     // Сбой записи в DataStore не должен ронять трей-меню:
                     // пункт просто останется в прежнем состоянии.
                     scope.launch {
-                        runCatching { settings.setOnline(!clipboardSettings.isOnline) }
+                        ignoreFailure("Desktop.tray") {
+                            settings.setOnline(!clipboardSettings.isOnline)
+                        }
                     }
                 },
             )
