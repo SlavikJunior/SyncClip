@@ -16,6 +16,7 @@ import io.github.slavikjunior.syncclip.app.common.di.appModules
 import io.github.slavikjunior.syncclip.app.common.runtime.AppSectionRequests
 import io.github.slavikjunior.syncclip.app.common.runtime.SyncRuntime
 import io.github.slavikjunior.syncclip.app.common.ui.SyncClipApp
+import io.github.slavikjunior.syncclip.app.common.ui.windowTitle
 import io.github.slavikjunior.syncclip.core.datastore.ClipboardSettings
 import io.github.slavikjunior.syncclip.core.datastore.ClipboardSettingsStore
 import kotlinx.coroutines.CoroutineScope
@@ -114,7 +115,7 @@ fun main() {
             visible = visible,
             onCloseRequest = { windowVisible.value = false },
             state = windowState,
-            title = "SyncClip",
+            title = windowTitle(),
         ) {
             // US-003: минимальный размер окна 800×600 — ниже него ломается
             // адаптивная раскладка (rail + контент).

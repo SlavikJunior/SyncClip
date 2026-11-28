@@ -1,4 +1,5 @@
 <resources>
+    <string name="app_name">SyncClip</string>
     <string name="nav_history">History</string>
     <string name="nav_sync">Sync</string>
     <string name="nav_settings">Settings</string>
