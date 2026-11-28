@@ -11,6 +11,7 @@ plugins {
 kotlin {
     sourceSets {
         commonMain.dependencies {
+            implementation(project(":core:platform"))
             api(project(":shared:crypto"))
             api(libs.androidx.datastore.preferences)
         }

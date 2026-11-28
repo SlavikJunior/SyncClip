@@ -1,5 +1,6 @@
 package io.github.slavikjunior.syncclip.core.datastore
 
+import io.github.slavikjunior.syncclip.core.platform.ignoreFailure
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
@@ -53,7 +54,7 @@ internal class FileE2eeKeyStorage(
 
     private fun restrictToOwner(path: Path) {
         // На Windows POSIX-прав нет: файл защищён правами профиля пользователя.
-        runCatching {
+        ignoreFailure("FileE2eeKeyStorage.restrictToOwner") {
             Files.setPosixFilePermissions(path, PosixFilePermissions.fromString("rw-------"))
         }
     }

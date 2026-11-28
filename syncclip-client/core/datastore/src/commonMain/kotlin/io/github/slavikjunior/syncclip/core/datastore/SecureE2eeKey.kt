@@ -1,5 +1,6 @@
 package io.github.slavikjunior.syncclip.core.datastore
 
+import io.github.slavikjunior.syncclip.core.platform.ignoreFailure
 import io.github.slavikjunior.syncclip.shared.crypto.Pbkdf2
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -47,7 +48,7 @@ internal class SecureE2eeKey(
         }
         // Сбой Keystore/Keychain не должен ломать текущую сессию: ключ останется
         // в памяти, а при следующем запуске пользователь введёт пароль снова.
-        runCatching { storage.save(key) }
+        ignoreFailure("SecureE2eeKey.setKey") { storage.save(key) }
         state.value = key.copyOf()
         hydrated = true
     }
