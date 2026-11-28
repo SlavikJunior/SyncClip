@@ -13,6 +13,7 @@ kotlin {
             // См. history/impl: DAO в ABI фичи не нужен, datastore импортируется
             // кодом напрямую — объявляем явно (INV-26).
             implementation(project(":core:database"))
+            implementation(project(":core:platform"))
             implementation(project(":core:datastore"))
             implementation(project(":core:designsystem"))
             implementation(project(":core:di"))

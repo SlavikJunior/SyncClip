@@ -10,6 +10,8 @@ import io.github.slavikjunior.syncclip.core.datastore.HistoryLimitsRules
 import io.github.slavikjunior.syncclip.core.datastore.NotificationSettings
 import io.github.slavikjunior.syncclip.core.platform.BiometricAuthenticator
 import io.github.slavikjunior.syncclip.core.platform.DocumentGateway
+import io.github.slavikjunior.syncclip.core.platform.FailureLog
+import io.github.slavikjunior.syncclip.core.platform.ignoreFailure
 import io.github.slavikjunior.syncclip.feature.settings.impl.domain.model.ArchiveExportOutcome
 import io.github.slavikjunior.syncclip.feature.settings.impl.domain.model.ArchiveFormat
 import io.github.slavikjunior.syncclip.feature.settings.impl.domain.model.ArchiveImportOutcome
@@ -167,7 +169,7 @@ internal class DeviceManagementViewModel(
             _state.update { it.copy(isLoading = true) }
             // Сбой фоновой отправки отложенных изменений не должен мешать
             // показать экран: загрузка каталога и лимитов важнее.
-            runCatching { repository.flushPending() }
+            ignoreFailure("DeviceManagementViewModel.flushPending") { repository.flushPending() }
             loadAutoStart()
             loadHistoryLimits()
             loadAppPreferences()
@@ -198,7 +200,7 @@ internal class DeviceManagementViewModel(
         viewModelScope.launch {
             repository.observePendingCount()
                 // Ошибка чтения счётчика — не повод падать: показываем прежнее.
-                .catch { }
+                .catch { error -> FailureLog.report("DeviceManagementViewModel.pendingCount", error) }
                 .collect { count ->
                     _state.update { it.copy(pendingCount = count) }
                 }
@@ -284,7 +286,7 @@ internal class DeviceManagementViewModel(
                 documentsSupported = documents?.isSupported == true,
             )
         }
-        runCatching {
+        ignoreFailure("DeviceManagementViewModel.biometrics") {
             authenticator?.configure(
                 enabled = current.security.biometricLock,
                 timeoutMinutes = current.security.timeoutMinutes,
@@ -334,7 +336,9 @@ internal class DeviceManagementViewModel(
             val applied = runCatching { store.setBiometricLock(target, timeout) }
                 .getOrDefault(false)
             if (!applied) return@launch
-            runCatching { authenticator.configure(target, timeout) }
+            ignoreFailure("DeviceManagementViewModel.enableBiometrics") {
+                authenticator.configure(target, timeout)
+            }
             _state.update { it.copy(biometricLock = target) }
         }
     }
@@ -346,7 +350,9 @@ internal class DeviceManagementViewModel(
             val applied = runCatching { store.setBiometricLock(enabled, minutes) }
                 .getOrDefault(false)
             if (!applied) return@launch
-            runCatching { biometrics?.configure(enabled, minutes) }
+            ignoreFailure("DeviceManagementViewModel.biometricTimeout") {
+                biometrics?.configure(enabled, minutes)
+            }
             _state.update { it.copy(biometricTimeoutMinutes = minutes) }
         }
     }
