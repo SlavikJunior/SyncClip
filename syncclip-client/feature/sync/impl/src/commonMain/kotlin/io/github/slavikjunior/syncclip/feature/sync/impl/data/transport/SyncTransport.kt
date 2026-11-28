@@ -7,6 +7,8 @@ import io.github.slavikjunior.syncclip.core.clipboard.TargetedSendResult
 import io.github.slavikjunior.syncclip.core.datastore.ClipboardSettingsStore
 import io.github.slavikjunior.syncclip.core.datastore.DeviceIdentityStore
 import io.github.slavikjunior.syncclip.core.datastore.SessionRefresher
+import io.github.slavikjunior.syncclip.core.platform.FailureLog
+import io.github.slavikjunior.syncclip.core.platform.ignoreFailure
 import io.github.slavikjunior.syncclip.feature.sync.api.SyncTransportStarter
 import io.github.slavikjunior.syncclip.feature.sync.impl.data.remote.ClientMessage
 import io.github.slavikjunior.syncclip.feature.sync.impl.data.remote.ServerMessage
@@ -119,7 +121,7 @@ internal class SyncTransport(
 
             // Access-токен живёт час: обновляем пару до рукопожатия, иначе
             // переподключение после простоя получит 401.
-            runCatching { sessionRefresher?.ensureFresh() }
+            ignoreFailure("SyncTransport.refresh") { sessionRefresher?.ensureFresh() }
 
             val socket = openSocket()
             if (socket == null) {
@@ -166,8 +168,10 @@ internal class SyncTransport(
                 revoked = true
             } catch (cancel: CancellationException) {
                 throw cancel
-            } catch (_: Exception) {
-                // Обрыв соединения — штатный путь: внешний цикл переподключится.
+            } catch (error: Exception) {
+                // Обрыв соединения — штатный путь: внешний цикл переподключится,
+                // но причина обрыва должна быть видна в логе.
+                FailureLog.report("SyncTransport.session", error)
             } finally {
                 socket.close()
             }

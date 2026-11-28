@@ -3,6 +3,7 @@ package io.github.slavikjunior.syncclip.feature.sync.impl.presentation.state
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.slavikjunior.syncclip.core.datastore.ClipboardSettingsStore
+import io.github.slavikjunior.syncclip.core.platform.ignoreFailure
 import io.github.slavikjunior.syncclip.feature.sync.api.ClipboardCaptureStarter
 import io.github.slavikjunior.syncclip.feature.sync.impl.domain.model.SyncConnectionStatus
 import io.github.slavikjunior.syncclip.feature.sync.impl.domain.repository.ClipboardCaptureFeed
@@ -94,7 +95,7 @@ internal class SyncStatusViewModel(
         val autoInsert = !_state.value.autoInsert
         viewModelScope.launch {
             // См. [toggleOnline]: ошибка записи — не повод падать.
-            runCatching { settings.setAutoInsert(autoInsert) }
+            ignoreFailure("SyncStatusViewModel.autoInsert") { settings.setAutoInsert(autoInsert) }
         }
     }
 

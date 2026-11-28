@@ -6,6 +6,7 @@ import io.github.slavikjunior.syncclip.core.clipboard.EpochClock
 import io.github.slavikjunior.syncclip.core.datastore.AppSettingsStore
 import io.github.slavikjunior.syncclip.core.datastore.ClipboardSettingsStore
 import io.github.slavikjunior.syncclip.core.platform.IncomingClipNotifier
+import io.github.slavikjunior.syncclip.core.platform.ignoreFailure
 import io.github.slavikjunior.syncclip.feature.sync.impl.domain.model.IncomingClipboardAction
 import io.github.slavikjunior.syncclip.feature.sync.impl.domain.model.IncomingClipboardPacket
 import io.github.slavikjunior.syncclip.feature.sync.impl.domain.repository.ClipboardHistoryWriter
@@ -60,7 +61,7 @@ internal class DefaultClipboardIncomingSink(
             nowMillis = nowMillis,
             lastLocalCaptureMillis = gateway.lastLocalCaptureMillis(),
         )
-        runCatching {
+        ignoreFailure("DefaultClipboardIncomingSink.save") {
             historyWriter.save(
                 text = packet.text,
                 timestampMillis = saneTimestamp(packet.copiedAtMillis, nowMillis),
@@ -68,7 +69,7 @@ internal class DefaultClipboardIncomingSink(
             )
         }
         if (action == IncomingClipboardAction.SAVE_AND_INSERT) {
-            runCatching { gateway.insert(packet.text) }
+            ignoreFailure("DefaultClipboardIncomingSink.insert") { gateway.insert(packet.text) }
         }
         notifyIncomingCopy(packet.originDeviceId)
         return action
@@ -88,7 +89,7 @@ internal class DefaultClipboardIncomingSink(
         }.getOrDefault(false)
         if (!enabled) return
         val deviceName = runCatching { deviceDirectory?.deviceName(originDeviceId) }.getOrNull()
-        runCatching { target.notifyIncoming(deviceName) }
+        ignoreFailure("DefaultClipboardIncomingSink.notify") { target.notifyIncoming(deviceName) }
     }
 
     /**

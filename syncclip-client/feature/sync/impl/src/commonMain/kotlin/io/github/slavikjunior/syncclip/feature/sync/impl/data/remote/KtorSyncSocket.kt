@@ -1,5 +1,6 @@
 package io.github.slavikjunior.syncclip.feature.sync.impl.data.remote
 
+import io.github.slavikjunior.syncclip.core.platform.ignoreFailure
 import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
 import io.ktor.websocket.Frame
 import io.ktor.websocket.close
@@ -24,6 +25,6 @@ internal class KtorSyncSocket(
 
     override suspend fun close() {
         // Сессия может быть уже закрыта сервером — это штатное завершение.
-        runCatching { session.close() }
+        ignoreFailure("KtorSyncSocket.close") { session.close() }
     }
 }

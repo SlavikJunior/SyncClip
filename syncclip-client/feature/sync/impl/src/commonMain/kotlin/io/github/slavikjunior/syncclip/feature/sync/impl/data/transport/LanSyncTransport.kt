@@ -12,6 +12,8 @@ import io.github.slavikjunior.syncclip.core.lan.LanFrames
 import io.github.slavikjunior.syncclip.core.lan.LanPeer
 import io.github.slavikjunior.syncclip.core.lan.LanRawStream
 import io.github.slavikjunior.syncclip.core.lan.LanServer
+import io.github.slavikjunior.syncclip.core.platform.FailureLog
+import io.github.slavikjunior.syncclip.core.platform.ignoreFailure
 import io.github.slavikjunior.syncclip.feature.sync.api.LanTransportStarter
 import io.github.slavikjunior.syncclip.feature.sync.impl.data.remote.ClientMessage
 import io.github.slavikjunior.syncclip.feature.sync.impl.data.remote.ServerMessage
@@ -107,8 +109,8 @@ internal class LanSyncTransport(
             if (!discoveryStarted) {
                 // mDNS недоступен (порт 5353 занят, VPN, firewall): LAN не
                 // работает, но WAN обязан продолжать получать пакеты.
-                runCatching { discovery.stop() }
-                runCatching { server.stop() }
+                ignoreFailure("LanSyncTransport.discoveryStop") { discovery.stop() }
+                ignoreFailure("LanSyncTransport.serverStop") { server.stop() }
                 forwardAllWhileOnline(LAN_RETRY_MILLIS)
                 continue
             }
@@ -229,8 +231,9 @@ internal class LanSyncTransport(
             }
         } catch (cancel: CancellationException) {
             throw cancel
-        } catch (_: Exception) {
+        } catch (error: Exception) {
             // Битая/оборванная связь: пир повторит или выберет сервер.
+            FailureLog.report("LanSyncTransport.handleConnection", error)
         }
     }
 

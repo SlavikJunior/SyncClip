@@ -4,6 +4,7 @@ import io.github.slavikjunior.syncclip.core.clipboard.ClipboardGateway
 import io.github.slavikjunior.syncclip.core.clipboard.PendingShareSource
 import io.github.slavikjunior.syncclip.core.clipboard.EpochClock
 import io.github.slavikjunior.syncclip.core.datastore.ClipboardSettingsStore
+import io.github.slavikjunior.syncclip.core.platform.ignoreFailure
 import io.github.slavikjunior.syncclip.feature.sync.api.ClipboardCaptureStarter
 import io.github.slavikjunior.syncclip.feature.sync.impl.domain.model.LocalCaptureVerdict
 import io.github.slavikjunior.syncclip.feature.sync.impl.domain.model.SyncPacket
@@ -57,7 +58,7 @@ internal class ClipboardCaptureRepository(
             if (accept(text) == LocalCaptureVerdict.ACCEPT) {
                 // Ошибка хранилища не должна убивать конвейер: следующее
                 // копирование обязано обработаться.
-                runCatching {
+                ignoreFailure("ClipboardCaptureRepository.alreadySent") {
                     historyWriter.save(
                         text = text,
                         timestampMillis = clock.nowMillis(),
@@ -69,7 +70,7 @@ internal class ClipboardCaptureRepository(
         // Неотправленные (не было сессии/сети) проходят обычный путь.
         runCatching { pendingShares.take() }
             .getOrDefault(emptyList())
-            .forEach { text -> runCatching { captureText(text) } }
+            .forEach { text -> ignoreFailure("ClipboardCaptureRepository.capture") { captureText(text) } }
 
         debounce(gateway.localCopies().map { capture ->
             SyncPacket(
@@ -98,7 +99,7 @@ internal class ClipboardCaptureRepository(
 
         // История — локальный побочный эффект. Сбой диска не должен мешать
         // отправке: пакет всё равно уходит, а конвейер продолжает жить.
-        runCatching {
+        ignoreFailure("ClipboardCaptureRepository.save") {
             historyWriter.save(
                 text = packet.text,
                 timestampMillis = packet.copiedAtMillis,
