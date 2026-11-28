@@ -9,6 +9,7 @@ import io.github.slavikjunior.syncclip.core.firebase.FirebaseAuthFailure
 import io.github.slavikjunior.syncclip.core.firebase.FirebaseAuthGateway
 import io.github.slavikjunior.syncclip.core.firebase.FirebaseAuthResult
 import io.github.slavikjunior.syncclip.core.firebase.PushTokenSource
+import io.github.slavikjunior.syncclip.core.platform.ignoreFailure
 import io.github.slavikjunior.syncclip.feature.auth.impl.data.remote.AuthApi
 import io.github.slavikjunior.syncclip.feature.auth.impl.data.remote.AuthHttpException
 import io.github.slavikjunior.syncclip.feature.auth.impl.data.remote.AuthTokensDto
@@ -129,7 +130,7 @@ internal class FirebaseAuthRepository(
             ),
         )
         // Ошибка push-регистрации не должна отменять успешный вход.
-        runCatching { registerPushToken() }
+        ignoreFailure("FirebaseAuthRepository.login") { registerPushToken() }
         return AuthResult.Success
     }
 

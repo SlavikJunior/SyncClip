@@ -11,6 +11,7 @@ kotlin {
             // EntryProviderScope — форма экспорта фичи (INV-27).
             implementation(libs.androidx.navigation3.runtime)
             implementation(project(":core:datastore"))
+            implementation(project(":core:platform"))
             implementation(project(":core:designsystem"))
             implementation(project(":core:firebase"))
             implementation(project(":shared:model"))
