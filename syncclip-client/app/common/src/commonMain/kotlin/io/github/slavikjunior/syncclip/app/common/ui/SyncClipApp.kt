@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
@@ -232,6 +233,11 @@ public fun SyncClipApp() {
                             lastActivityMillis = Clock.System.now().toEpochMilliseconds()
                         }
                     }
+                }
+                // Ввод с клавиатуры тоже сбрасывает таймер бездействия.
+                .onPreviewKeyEvent {
+                    lastActivityMillis = Clock.System.now().toEpochMilliseconds()
+                    false
                 },
             color = MaterialTheme.colorScheme.background,
         ) {

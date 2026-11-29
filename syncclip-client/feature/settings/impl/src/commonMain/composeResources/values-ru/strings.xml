@@ -136,6 +136,7 @@
     <string name="settings_guest_hint">Отсканируйте код на другом устройстве или скопируйте ссылку. Гостевой пропуск действует один час.</string>
     <string name="settings_guest_qr">QR-код гостевого доступа</string>
     <string name="settings_guest_close">Закрыть</string>
+    <string name="settings_guest_copy">Скопировать ссылку</string>
     <string name="settings_guest_error">Не удалось создать приглашение</string>
     <string name="settings_statistics_title">Статистика</string>
     <string name="settings_statistics_total">Всего копий</string>

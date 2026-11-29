@@ -12,6 +12,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.slavikjunior.syncclip.core.designsystem.theme.SyncClipSpacing
@@ -21,6 +23,7 @@ import io.github.slavikjunior.syncclip.feature.settings.impl.presentation.state.
 import org.jetbrains.compose.resources.stringResource
 import syncclip.feature.settings.impl.generated.resources.Res
 import syncclip.feature.settings.impl.generated.resources.settings_guest_close
+import syncclip.feature.settings.impl.generated.resources.settings_guest_copy
 import syncclip.feature.settings.impl.generated.resources.settings_guest_hint
 import syncclip.feature.settings.impl.generated.resources.settings_guest_qr
 import syncclip.feature.settings.impl.generated.resources.settings_guest_title
@@ -36,6 +39,7 @@ internal fun GuestInviteDialog(
     invite: GuestInvite,
     onIntent: (DeviceIntent) -> Unit,
 ) {
+    val clipboard = LocalClipboardManager.current
     AlertDialog(
         onDismissRequest = { onIntent(DeviceIntent.DismissGuestDialog) },
         title = { Text(text = stringResource(Res.string.settings_guest_title)) },
@@ -68,6 +72,9 @@ internal fun GuestInviteDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp),
                 )
+                TextButton(onClick = { clipboard.setText(AnnotatedString(invite.shareUri)) }) {
+                    Text(text = stringResource(Res.string.settings_guest_copy))
+                }
             }
         },
         confirmButton = {

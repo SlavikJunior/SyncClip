@@ -136,6 +136,7 @@
     <string name="settings_guest_hint">Scan this code on the other device or copy the link. The guest pass works for one hour.</string>
     <string name="settings_guest_qr">Guest access QR code</string>
     <string name="settings_guest_close">Close</string>
+    <string name="settings_guest_copy">Copy link</string>
     <string name="settings_guest_error">Could not create a guest invite</string>
     <string name="settings_statistics_title">Statistics</string>
     <string name="settings_statistics_total">Total copies</string>
