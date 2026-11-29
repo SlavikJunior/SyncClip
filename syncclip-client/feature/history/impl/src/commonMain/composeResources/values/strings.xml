@@ -57,4 +57,5 @@
     <string name="history_detail_title">Entry details</string>
     <string name="history_detail_empty">Entry not found</string>
     <string name="history_back">Back</string>
+    <string name="history_categories">Categories</string>
 </resources>

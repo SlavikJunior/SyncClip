@@ -66,10 +66,16 @@ import io.github.slavikjunior.syncclip.feature.settings.impl.presentation.state.
 import org.jetbrains.compose.resources.stringResource
 import syncclip.feature.settings.impl.generated.resources.Res
 import syncclip.feature.settings.impl.generated.resources.settings_appearance
+import syncclip.feature.settings.impl.generated.resources.settings_analytics
 import syncclip.feature.settings.impl.generated.resources.settings_archive
+import syncclip.feature.settings.impl.generated.resources.settings_categories
+import syncclip.feature.settings.impl.generated.resources.settings_guest_add
+import syncclip.feature.settings.impl.generated.resources.settings_guest_add_hint
 import syncclip.feature.settings.impl.generated.resources.settings_notifications
 import syncclip.feature.settings.impl.generated.resources.settings_privacy
 import syncclip.feature.settings.impl.generated.resources.settings_security
+import syncclip.feature.settings.impl.generated.resources.settings_shortcuts
+import syncclip.feature.settings.impl.generated.resources.settings_sync
 import syncclip.feature.settings.impl.generated.resources.settings_cancel
 import syncclip.feature.settings.impl.generated.resources.settings_devices
 import syncclip.feature.settings.impl.generated.resources.settings_autostart
@@ -115,6 +121,8 @@ internal fun SettingsContent(
     onFontScaleChange: (FontScale) -> Unit,
     onIntent: (DeviceIntent) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenStatistics: () -> Unit = {},
+    onOpenDuplicates: () -> Unit = {},
     snackbarHostState: SnackbarHostState? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -176,6 +184,7 @@ internal fun SettingsContent(
                 SectionHeader(title = stringResource(Res.string.settings_privacy))
                 SettingsPrivacySection(
                     autoClearSensitive = state.autoClearSensitive,
+                    privacyMode = state.privacyMode,
                     onIntent = onIntent,
                 )
 
@@ -184,8 +193,12 @@ internal fun SettingsContent(
                     biometricAvailable = state.biometricAvailable,
                     biometricLock = state.biometricLock,
                     timeoutMinutes = state.biometricTimeoutMinutes,
+                    sessionTimeoutMinutes = state.sessionTimeoutMinutes,
                     onIntent = onIntent,
                 )
+
+                SectionHeader(title = stringResource(Res.string.settings_sync))
+                SettingsSyncSection(isPaused = state.isPaused, onIntent = onIntent)
 
                 SectionHeader(
                     title = stringResource(Res.string.settings_devices),
@@ -276,6 +289,29 @@ internal fun SettingsContent(
                             }
                         }
                     }
+                }
+
+                if (state.guestError != null) {
+                    Text(
+                        text = stringResource(state.guestError),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.error,
+                    )
+                }
+
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.large,
+                    color = scheme.surface,
+                    border = BorderStroke(1.dp, scheme.outlineVariant),
+                ) {
+                    SettingsRow(
+                        title = stringResource(Res.string.settings_guest_add),
+                        subtitle = stringResource(Res.string.settings_guest_add_hint),
+                        icon = SyncClipIconKind.DEVICES,
+                        showChevron = true,
+                        onClick = { onIntent(DeviceIntent.OpenGuestDialog) },
+                    )
                 }
 
                 if (state.autoStartSupported) {
@@ -377,6 +413,30 @@ internal fun SettingsContent(
                     onIntent = onIntent,
                 )
 
+                SectionHeader(title = stringResource(Res.string.settings_categories))
+                SettingsCategoriesSection(
+                    categories = state.categories,
+                    draft = state.categoryDraft,
+                    isBusy = state.isCategoryBusy,
+                    onIntent = onIntent,
+                )
+                if (state.categoryError != null) {
+                    Text(
+                        text = stringResource(state.categoryError),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.error,
+                    )
+                }
+
+                SectionHeader(title = stringResource(Res.string.settings_analytics))
+                SettingsAnalyticsSection(
+                    onOpenStatistics = onOpenStatistics,
+                    onOpenDuplicates = onOpenDuplicates,
+                )
+
+                SectionHeader(title = stringResource(Res.string.settings_shortcuts))
+                SettingsShortcutsSection()
+
                 Text(
                     text = stringResource(Res.string.settings_version),
                     style = MaterialTheme.typography.labelSmall,
@@ -390,6 +450,10 @@ internal fun SettingsContent(
 
     if (state.editingDeviceId != null) {
         RenameDeviceDialog(state = state, onIntent = onIntent)
+    }
+    val invite = state.guestInvite
+    if (invite != null) {
+        GuestInviteDialog(invite = invite, onIntent = onIntent)
     }
 }
 @Composable

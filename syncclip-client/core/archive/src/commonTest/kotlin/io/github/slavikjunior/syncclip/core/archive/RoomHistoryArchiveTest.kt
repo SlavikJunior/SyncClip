@@ -102,6 +102,14 @@ private class InMemoryClipboardEventDao(
 
     override suspend fun count(query: String): Int = rows.size
 
+    override fun observeCategoryPage(
+        categoryId: String,
+        limit: Int,
+        offset: Int,
+    ): Flow<List<ClipboardEventEntity>> = flowOf(emptyList())
+
+    override suspend fun countInCategory(categoryId: String): Int = 0
+
     override suspend fun newestRows(limit: Int): List<ClipboardEventEntity> =
         rows.sortedByDescending { it.timestampMillis }.take(limit)
 

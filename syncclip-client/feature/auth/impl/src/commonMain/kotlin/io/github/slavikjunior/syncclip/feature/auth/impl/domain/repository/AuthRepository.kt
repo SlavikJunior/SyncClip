@@ -21,4 +21,12 @@ internal interface AuthRepository {
 
     /** Регистрирует текущий FCM-токен на сервере (`POST /fcm/register`). */
     suspend fun registerPushToken()
+
+    /**
+     * US-025: гостевой вход по коду приглашения.
+     *
+     * Сессия сохраняется без refresh-токена: сервер не выдаёт его гостю
+     * (FR-1.6), а по истечении часа приложение возвращается на экран входа.
+     */
+    suspend fun joinAsGuest(inviteCode: String): AuthResult
 }

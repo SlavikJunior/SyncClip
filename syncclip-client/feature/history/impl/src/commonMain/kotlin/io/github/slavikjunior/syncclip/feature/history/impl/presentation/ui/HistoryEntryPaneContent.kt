@@ -2,6 +2,7 @@ package io.github.slavikjunior.syncclip.feature.history.impl.presentation.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +14,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -26,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
@@ -35,6 +39,7 @@ import io.github.slavikjunior.syncclip.core.designsystem.preview.FormFactorPrevi
 import io.github.slavikjunior.syncclip.core.designsystem.theme.SyncClipMonoFontFamily
 import io.github.slavikjunior.syncclip.core.designsystem.theme.SyncClipSpacing
 import io.github.slavikjunior.syncclip.core.designsystem.theme.SyncClipTheme
+import io.github.slavikjunior.syncclip.feature.history.impl.domain.model.HistoryCategory
 import io.github.slavikjunior.syncclip.feature.history.impl.domain.model.HistoryEntryType
 import io.github.slavikjunior.syncclip.feature.history.impl.presentation.state.HistoryEntryUi
 import io.github.slavikjunior.syncclip.shared.model.DeviceIcon
@@ -42,6 +47,7 @@ import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
 import syncclip.feature.history.impl.generated.resources.Res
 import syncclip.feature.history.impl.generated.resources.history_copied
+import syncclip.feature.history.impl.generated.resources.history_categories
 import syncclip.feature.history.impl.generated.resources.history_copy
 import syncclip.feature.history.impl.generated.resources.history_delete
 import syncclip.feature.history.impl.generated.resources.history_pin
@@ -56,6 +62,10 @@ internal fun HistoryEntryPaneContent(
     nowMillis: Long = Clock.System.now().toEpochMilliseconds(),
     onPinClick: (() -> Unit)? = null,
     onDeleteClick: (() -> Unit)? = null,
+    /** US-023: пикер категорий; пустой список — секция не показывается. */
+    categories: List<HistoryCategory> = emptyList(),
+    assignedCategoryIds: Set<String> = emptySet(),
+    onToggleCategory: ((String) -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val clipboard = LocalClipboardManager.current
@@ -164,6 +174,42 @@ internal fun HistoryEntryPaneContent(
                     size = 16.dp,
                 )
                 Text(text = stringResource(Res.string.history_delete))
+            }
+        }
+        if (categories.isNotEmpty() && onToggleCategory != null) {
+            Text(
+                text = stringResource(Res.string.history_categories),
+                style = MaterialTheme.typography.labelMedium,
+                color = scheme.onSurfaceVariant,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                categories.forEach { category ->
+                    val assigned = category.id in assignedCategoryIds
+                    FilterChip(
+                        selected = assigned,
+                        onClick = { onToggleCategory(category.id) },
+                        label = { Text(text = category.name) },
+                        leadingIcon = {
+                            Box(
+                                modifier = Modifier
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(category.color)),
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = scheme.surface,
+                            labelColor = scheme.onSurfaceVariant,
+                            selectedContainerColor = scheme.primaryContainer,
+                            selectedLabelColor = scheme.onPrimaryContainer,
+                        ),
+                    )
+                }
             }
         }
     }

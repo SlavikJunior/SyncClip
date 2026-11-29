@@ -30,4 +30,10 @@ public interface AppSettingsStore {
 
     /** US-022; при [timeoutMinutes] вне диапазона возвращает `false`. */
     public suspend fun setBiometricLock(enabled: Boolean, timeoutMinutes: Int): Boolean
+
+    /** US-027. */
+    public suspend fun setPrivacyMode(enabled: Boolean)
+
+    /** US-028: 0 / 15 / 30 / 60 минут; иное значение отвергается. */
+    public suspend fun setSessionTimeoutMinutes(minutes: Int): Boolean
 }

@@ -22,6 +22,8 @@ internal fun SettingsScreen(
     onThemeChange: (ThemeState) -> Unit,
     onRegenerateRandomTheme: () -> Unit,
     onFontScaleChange: (FontScale) -> Unit,
+    onOpenStatistics: () -> Unit,
+    onOpenDuplicates: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // ViewModel, use case и настройки приходят из контейнера (INV-08, INV-22).
@@ -49,6 +51,8 @@ internal fun SettingsScreen(
         onFontScaleChange = onFontScaleChange,
         onIntent = viewModel::handleIntent,
         modifier = modifier,
+        onOpenStatistics = onOpenStatistics,
+        onOpenDuplicates = onOpenDuplicates,
         snackbarHostState = snackbarHostState,
     )
 }

@@ -34,6 +34,10 @@ import io.github.slavikjunior.syncclip.feature.auth.impl.presentation.state.Auth
 import org.jetbrains.compose.resources.stringResource
 import syncclip.feature.auth.impl.generated.resources.Res
 import syncclip.feature.auth.impl.generated.resources.auth_email
+import syncclip.feature.auth.impl.generated.resources.auth_guest_code
+import syncclip.feature.auth.impl.generated.resources.auth_guest_hint
+import syncclip.feature.auth.impl.generated.resources.auth_guest_join
+import syncclip.feature.auth.impl.generated.resources.auth_guest_title
 import syncclip.feature.auth.impl.generated.resources.auth_password
 import syncclip.feature.auth.impl.generated.resources.auth_sign_in
 import syncclip.feature.auth.impl.generated.resources.auth_sign_up
@@ -135,6 +139,38 @@ internal fun AuthContent(
                         },
                     ),
                 )
+            }
+
+            // US-025: гостевой вход по QR/ссылке с основного устройства.
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                text = stringResource(Res.string.auth_guest_title),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            OutlinedTextField(
+                value = state.guestCode,
+                onValueChange = { code -> onIntent(AuthIntent.GuestCodeChanged(code)) },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text(text = stringResource(Res.string.auth_guest_code)) },
+                supportingText = { Text(text = stringResource(Res.string.auth_guest_hint)) },
+                enabled = !state.isJoiningGuest,
+            )
+            Button(
+                onClick = { onIntent(AuthIntent.JoinAsGuest) },
+                enabled = state.canJoinAsGuest,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                if (state.isJoiningGuest) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    )
+                } else {
+                    Text(text = stringResource(Res.string.auth_guest_join))
+                }
             }
         }
 

@@ -1,10 +1,13 @@
 package io.github.slavikjunior.syncclip.feature.settings.impl.presentation.state
 
+import io.github.slavikjunior.syncclip.core.datastore.AppSettings
 import io.github.slavikjunior.syncclip.core.datastore.ClipboardSettings
 import io.github.slavikjunior.syncclip.core.datastore.NotificationSettings
 import io.github.slavikjunior.syncclip.core.datastore.SecuritySettings
+import io.github.slavikjunior.syncclip.feature.settings.impl.domain.model.CategoryItem
 import io.github.slavikjunior.syncclip.feature.settings.impl.domain.model.DeviceItem
 import io.github.slavikjunior.syncclip.feature.settings.impl.domain.model.DeviceKind
+import io.github.slavikjunior.syncclip.feature.settings.impl.domain.model.GuestInvite
 import org.jetbrains.compose.resources.StringResource
 
 internal data class DeviceManagementUiState(
@@ -34,6 +37,23 @@ internal data class DeviceManagementUiState(
     val documentsSupported: Boolean = false,
     val isArchiveBusy: Boolean = false,
     val exportDialogVisible: Boolean = false,
+    // ---- Phase 3: приватность, сессия, пауза, категории, гость ----
+    /** US-027. */
+    val privacyMode: Boolean = false,
+    /** US-028: 0 / 15 / 30 / 60. */
+    val sessionTimeoutMinutes: Int = AppSettings.DEFAULT_SESSION_TIMEOUT_MINUTES,
+    /** FR-11.1: синхронизация приостановлена до этого момента. */
+    val pauseUntilMillis: Long? = null,
+    val isPaused: Boolean = false,
+    /** US-023. */
+    val categories: List<CategoryItem> = emptyList(),
+    val categoryDraft: String = "",
+    val categoryError: StringResource? = null,
+    val isCategoryBusy: Boolean = false,
+    /** US-025: активное приглашение и его QR. */
+    val guestInvite: GuestInvite? = null,
+    val isGuestBusy: Boolean = false,
+    val guestError: StringResource? = null,
 ) {
     private companion object {
         const val MEBIBYTE = 1024L * 1024L

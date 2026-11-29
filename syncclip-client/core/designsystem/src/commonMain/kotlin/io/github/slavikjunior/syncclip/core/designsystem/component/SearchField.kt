@@ -25,6 +25,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -44,6 +46,8 @@ public fun SearchField(
     onClear: (() -> Unit)? = null,
     clearContentDescription: String? = null,
     shortcutHint: String? = null,
+    /** US-026: Ctrl/⌘+F ставит фокус в поле, не проксируя событие. */
+    focusRequester: FocusRequester? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.medium
@@ -57,6 +61,7 @@ public fun SearchField(
         modifier = modifier
             .fillMaxWidth()
             .height(48.dp)
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .clip(shape)
             .background(scheme.surface)
             .border(1.dp, borderColor, shape),

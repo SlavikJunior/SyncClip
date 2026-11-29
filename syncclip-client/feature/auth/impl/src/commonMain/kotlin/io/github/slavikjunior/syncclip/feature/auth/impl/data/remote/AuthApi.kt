@@ -12,4 +12,7 @@ internal interface AuthApi {
     suspend fun registerPassword(request: PasswordAuthRequestDto): Result<AuthTokensDto>
 
     suspend fun registerFcmToken(request: FcmRegisterRequestDto): Result<Unit>
+
+    /** `POST /v1/auth/guest/exchange` — гостевая сессия на 1 час (US-025). */
+    suspend fun exchangeGuest(request: GuestExchangeRequestDto): Result<GuestExchangeDto>
 }

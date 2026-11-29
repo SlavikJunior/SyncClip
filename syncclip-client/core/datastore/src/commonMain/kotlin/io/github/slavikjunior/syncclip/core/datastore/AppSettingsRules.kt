@@ -17,6 +17,9 @@ public object AppSettingsRules {
     public val THEME_MODES: Set<String> = setOf("SYSTEM", "LIGHT", "DARK")
     public val THEME_PRESETS: Set<String> = setOf("AQUA", "WINTER", "MONOCHROME", "DYNAMIC", "RANDOM")
 
+    /** US-028: «никогда» и три шага автовыхода из спецификации. */
+    public val SESSION_TIMEOUT_MINUTES: List<Int> = listOf(0, 15, 30, 60)
+
     public fun isValidFontScale(value: Float): Boolean =
         FONT_SCALES.any { allowed -> kotlin.math.abs(allowed - value) < 0.001f }
 
@@ -26,6 +29,8 @@ public object AppSettingsRules {
     public fun isValidThemeMode(value: String): Boolean = value in THEME_MODES
 
     public fun isValidThemePreset(value: String): Boolean = value in THEME_PRESETS
+
+    public fun isValidSessionTimeout(minutes: Int): Boolean = minutes in SESSION_TIMEOUT_MINUTES
 
     /** Множитель шрифта или default, если значение вне списка. */
     public fun fontScaleOr(value: Float?): Float = value

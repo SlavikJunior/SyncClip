@@ -174,6 +174,14 @@ internal class HistoryLimitsViewModelTest {
             return true
         }
 
+        override suspend fun setPauseUntil(untilMillis: Long) {
+            values.update { it.copy(pauseUntilMillis = untilMillis) }
+        }
+
+        override suspend fun clearPause() {
+            values.update { it.copy(pauseUntilMillis = null) }
+        }
+
         override suspend fun setMaxBytes(value: Long): Boolean {
             values.update { it.copy(maxBytes = value) }
             return true

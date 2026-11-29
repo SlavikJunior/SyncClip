@@ -6,20 +6,28 @@ import androidx.room.RoomDatabase
 import androidx.room.RoomDatabaseConstructor
 
 /**
- * Локальная база истории и отложенных правок устройств.
+ * Локальная база истории, категорий и отложенных правок устройств.
  *
  * Версия 2: избранное и `expiresAtMillis` для автоочистки чувствительных
- * записей. Миграция — [ClipboardMigrations.MIGRATION_1_2].
+ * записей. Версия 3: категории и связь many-to-many (US-023).
+ * Миграции — [ClipboardMigrations].
  */
 @Database(
-    entities = [ClipboardEventEntity::class, PendingDeviceUpdateEntity::class],
-    version = 2,
+    entities = [
+        ClipboardEventEntity::class,
+        PendingDeviceUpdateEntity::class,
+        CategoryEntity::class,
+        EventCategoryEntity::class,
+    ],
+    version = 3,
     exportSchema = false,
 )
 @ConstructedBy(AppDatabaseConstructor::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun clipboardEventDao(): ClipboardEventDao
     abstract fun pendingDeviceUpdateDao(): PendingDeviceUpdateDao
+    abstract fun categoryDao(): CategoryDao
+    abstract fun insightsDao(): ClipboardInsightsDao
 }
 
 /** Реализация создаётся KSP для каждого target'а. */

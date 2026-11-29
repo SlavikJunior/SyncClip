@@ -17,7 +17,9 @@ import io.github.slavikjunior.syncclip.feature.settings.impl.domain.model.Archiv
 import io.github.slavikjunior.syncclip.feature.settings.impl.domain.model.ArchiveImportOutcome
 import io.github.slavikjunior.syncclip.feature.settings.impl.domain.model.DeviceKind
 import io.github.slavikjunior.syncclip.feature.settings.impl.domain.model.DeviceNameError
+import io.github.slavikjunior.syncclip.feature.settings.impl.domain.repository.CategoryRepository
 import io.github.slavikjunior.syncclip.feature.settings.impl.domain.repository.DeviceRepository
+import io.github.slavikjunior.syncclip.feature.settings.impl.domain.repository.GuestInviteRepository
 import io.github.slavikjunior.syncclip.feature.settings.impl.domain.repository.HistoryArchiveService
 import io.github.slavikjunior.syncclip.feature.settings.impl.domain.usecase.ValidateDeviceNameUseCase
 import kotlinx.coroutines.channels.Channel
@@ -29,6 +31,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.time.Clock
 import syncclip.feature.settings.impl.generated.resources.Res
 import syncclip.feature.settings.impl.generated.resources.settings_archive_empty
 import syncclip.feature.settings.impl.generated.resources.settings_archive_exported
@@ -37,10 +40,14 @@ import syncclip.feature.settings.impl.generated.resources.settings_archive_faile
 import syncclip.feature.settings.impl.generated.resources.settings_archive_imported
 import syncclip.feature.settings.impl.generated.resources.settings_archive_invalid
 import syncclip.feature.settings.impl.generated.resources.settings_biometric_unavailable
+import syncclip.feature.settings.impl.generated.resources.settings_category_created
+import syncclip.feature.settings.impl.generated.resources.settings_category_error
 import syncclip.feature.settings.impl.generated.resources.settings_error_invalid_name
 import syncclip.feature.settings.impl.generated.resources.settings_error_load
+import syncclip.feature.settings.impl.generated.resources.settings_guest_error
 import syncclip.feature.settings.impl.generated.resources.settings_limits_error
 import syncclip.feature.settings.impl.generated.resources.settings_limits_saved
+import syncclip.feature.settings.impl.generated.resources.settings_pause_started
 import syncclip.feature.settings.impl.generated.resources.settings_update_queued
 import syncclip.feature.settings.impl.generated.resources.settings_update_saved
 
@@ -53,6 +60,9 @@ internal class DeviceManagementViewModel(
     private val biometrics: BiometricAuthenticator? = null,
     private val documents: DocumentGateway? = null,
     private val archive: HistoryArchiveService? = null,
+    private val categories: CategoryRepository? = null,
+    private val guestInvites: GuestInviteRepository? = null,
+    private val nowMillis: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(DeviceManagementUiState())
@@ -63,6 +73,10 @@ internal class DeviceManagementViewModel(
 
     /** Один коллектор счётчика отложенных изменений на экран. */
     private var pendingObserved = false
+
+    /** US-023 и FR-11.1: подписки на категории и паузу — тоже по одной. */
+    private var categoriesObserved = false
+    private var pauseObserved = false
 
     fun handleIntent(intent: DeviceIntent) {
         when (intent) {
@@ -96,6 +110,18 @@ internal class DeviceManagementViewModel(
             DeviceIntent.DismissExportDialog -> _state.update { it.copy(exportDialogVisible = false) }
             is DeviceIntent.ExportHistory -> exportHistory(intent.format)
             DeviceIntent.ImportHistory -> importHistory()
+            DeviceIntent.TogglePrivacyMode -> togglePrivacyMode()
+            is DeviceIntent.SetSessionTimeout -> setSessionTimeout(intent.minutes)
+            is DeviceIntent.PauseSync -> pauseSync(intent.minutes)
+            DeviceIntent.ResumeSync -> resumeSync()
+            is DeviceIntent.CategoryDraftChanged -> _state.update {
+                it.copy(categoryDraft = intent.value, categoryError = null)
+            }
+
+            DeviceIntent.CreateCategory -> createCategory()
+            is DeviceIntent.DeleteCategory -> deleteCategory(intent.id)
+            DeviceIntent.OpenGuestDialog -> openGuestDialog()
+            DeviceIntent.DismissGuestDialog -> _state.update { it.copy(guestInvite = null) }
         }
     }
 
@@ -173,6 +199,8 @@ internal class DeviceManagementViewModel(
             loadAutoStart()
             loadHistoryLimits()
             loadAppPreferences()
+            observeCategories()
+            observePause()
             val result = repository.loadDevices()
             result.onSuccess { devices ->
                 _state.update { it.copy(devices = devices, isLoading = false) }
@@ -284,6 +312,8 @@ internal class DeviceManagementViewModel(
                 biometricLock = current.security.biometricLock,
                 biometricTimeoutMinutes = current.security.timeoutMinutes,
                 documentsSupported = documents?.isSupported == true,
+                privacyMode = current.privacyMode,
+                sessionTimeoutMinutes = current.sessionTimeoutMinutes,
             )
         }
         ignoreFailure("DeviceManagementViewModel.biometrics") {
@@ -413,6 +443,128 @@ internal class DeviceManagementViewModel(
                 ArchiveImportOutcome.Failed -> _effect.send(
                     DeviceEffect.ShowMessage(Res.string.settings_archive_failed),
                 )
+            }
+        }
+    }
+
+    // ---- Phase 3: приватность, сессия, пауза, категории, гостевой доступ ----
+
+    private fun togglePrivacyMode() {
+        val store = appSettings ?: return
+        val target = !_state.value.privacyMode
+        viewModelScope.launch {
+            val applied = runCatching { store.setPrivacyMode(target) }.isSuccess
+            if (applied) _state.update { it.copy(privacyMode = target) }
+        }
+    }
+
+    private fun setSessionTimeout(minutes: Int) {
+        val store = appSettings ?: return
+        viewModelScope.launch {
+            val applied = runCatching { store.setSessionTimeoutMinutes(minutes) }
+                .getOrDefault(false)
+            if (applied) _state.update { it.copy(sessionTimeoutMinutes = minutes) }
+        }
+    }
+
+    private fun pauseSync(minutes: Int) {
+        val store = settings ?: return
+        viewModelScope.launch {
+            val until = nowMillis() + minutes * 60_000L
+            val applied = runCatching { store.setPauseUntil(until) }.isSuccess
+            if (applied) {
+                _state.update { it.copy(pauseUntilMillis = until, isPaused = true) }
+                _effect.send(DeviceEffect.ShowMessage(Res.string.settings_pause_started))
+            }
+        }
+    }
+
+    private fun resumeSync() {
+        val store = settings ?: return
+        viewModelScope.launch {
+            val applied = runCatching { store.clearPause() }.isSuccess
+            if (applied) {
+                _state.update { it.copy(pauseUntilMillis = null, isPaused = false) }
+            }
+        }
+    }
+
+    private fun observePause() {
+        val store = settings ?: return
+        if (pauseObserved) return
+        pauseObserved = true
+        viewModelScope.launch {
+            store.state
+                .catch { error -> FailureLog.report("DeviceManagementViewModel.pause", error) }
+                .collect { current ->
+                    val until = current.pauseUntilMillis
+                    _state.update {
+                        it.copy(
+                            pauseUntilMillis = until,
+                            isPaused = until != null && until > nowMillis(),
+                        )
+                    }
+                }
+        }
+    }
+
+    private fun observeCategories() {
+        val store = categories ?: return
+        if (categoriesObserved) return
+        categoriesObserved = true
+        viewModelScope.launch {
+            store.observe()
+                .catch { error -> FailureLog.report("DeviceManagementViewModel.categories", error) }
+                .collect { list -> _state.update { it.copy(categories = list) } }
+        }
+    }
+
+    private fun createCategory() {
+        val store = categories ?: return
+        viewModelScope.launch {
+            _state.update { it.copy(isCategoryBusy = true) }
+            val created = runCatching { store.create(_state.value.categoryDraft) }.getOrNull()
+            _state.update {
+                it.copy(
+                    isCategoryBusy = false,
+                    categoryDraft = if (created != null) "" else it.categoryDraft,
+                    categoryError = if (created == null) {
+                        Res.string.settings_category_error
+                    } else {
+                        null
+                    },
+                )
+            }
+            if (created != null) {
+                _effect.send(DeviceEffect.ShowMessage(Res.string.settings_category_created))
+            }
+        }
+    }
+
+    private fun deleteCategory(id: String) {
+        val store = categories ?: return
+        viewModelScope.launch {
+            // Категория удаляется вместе со связями; записи истории остаются.
+            ignoreFailure("DeviceManagementViewModel.deleteCategory") { store.delete(id) }
+            _state.update { current ->
+                current.copy(categories = current.categories.filterNot { it.id == id })
+            }
+        }
+    }
+
+    private fun openGuestDialog() {
+        val invites = guestInvites ?: return
+        viewModelScope.launch {
+            _state.update { it.copy(isGuestBusy = true, guestError = null) }
+            val invite = runCatching { invites.createInvite() }.getOrNull()
+            if (invite == null) {
+                _state.update {
+                    it.copy(isGuestBusy = false, guestError = Res.string.settings_guest_error)
+                }
+                return@launch
+            }
+            _state.update {
+                it.copy(isGuestBusy = false, guestInvite = invite)
             }
         }
     }

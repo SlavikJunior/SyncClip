@@ -90,6 +90,9 @@ internal fun HistoryDetailContent(
                 } else {
                     { onIntent(HistoryDetailIntent.Delete) }
                 },
+                categories = state.categories,
+                assignedCategoryIds = state.assignedCategoryIds,
+                onToggleCategory = { id -> onIntent(HistoryDetailIntent.ToggleCategory(id)) },
             )
         }
     }

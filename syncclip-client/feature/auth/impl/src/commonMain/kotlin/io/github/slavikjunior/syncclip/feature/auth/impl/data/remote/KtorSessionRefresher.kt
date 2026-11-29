@@ -38,6 +38,8 @@ internal class KtorSessionRefresher(
 
     override suspend fun ensureFresh(): Boolean = mutex.withLock {
         val current = currentSession() ?: return@withLock false
+        // Гостевая сессия не обновляется: refresh не выдаётся (FR-1.6).
+        if (current.isGuest) return@withLock JwtExpiry.isFresh(current.accessToken, clock())
         if (JwtExpiry.isFresh(current.accessToken, clock())) return@withLock true
         rotate(current.refreshToken) == SessionRefreshOutcome.REFRESHED
     }
@@ -46,6 +48,8 @@ internal class KtorSessionRefresher(
         staleAccessToken: String?,
     ): SessionRefreshOutcome = mutex.withLock {
         val current = currentSession() ?: return@withLock SessionRefreshOutcome.REJECTED
+        // Гость не может обновить пару: истёкший час = конец сессии.
+        if (current.isGuest) return@withLock SessionRefreshOutcome.REJECTED
 
         // Пока 401-запрос летел, параллельный уже обновил пару: повторный
         // refresh отозвал бы семью и выкинул пользователя.

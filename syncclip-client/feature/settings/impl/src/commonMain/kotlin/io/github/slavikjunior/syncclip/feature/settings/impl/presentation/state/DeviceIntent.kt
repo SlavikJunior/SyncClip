@@ -53,6 +53,31 @@ internal sealed interface DeviceIntent {
 
     /** US-024: выбрать файл и импортировать записи. */
     data object ImportHistory : DeviceIntent
+
+    // ---- Phase 3 (Power User) ----
+
+    /** US-027: скрывать текст в истории до тапа. */
+    data object TogglePrivacyMode : DeviceIntent
+
+    /** US-028: автовыход после бездействия. */
+    data class SetSessionTimeout(val minutes: Int) : DeviceIntent
+
+    /** FR-11.1: пауза синхронизации на [minutes] минут. */
+    data class PauseSync(val minutes: Int) : DeviceIntent
+
+    data object ResumeSync : DeviceIntent
+
+    /** US-023: управление категориями. */
+    data class CategoryDraftChanged(val value: String) : DeviceIntent
+
+    data object CreateCategory : DeviceIntent
+
+    data class DeleteCategory(val id: String) : DeviceIntent
+
+    /** US-025: приглашение гостя и QR-код. */
+    data object OpenGuestDialog : DeviceIntent
+
+    data object DismissGuestDialog : DeviceIntent
 }
 
 /** Какой тумблер уведомлений переключили. */

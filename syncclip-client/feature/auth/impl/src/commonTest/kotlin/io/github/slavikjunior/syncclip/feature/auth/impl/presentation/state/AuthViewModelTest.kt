@@ -137,4 +137,6 @@ private class FakeAuthRepository(
     override suspend fun signOut() = Unit
 
     override suspend fun registerPushToken() = Unit
+
+    override suspend fun joinAsGuest(inviteCode: String): AuthResult = result
 }

@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -32,6 +33,7 @@ internal class HistoryDetailViewModel(
             HistoryDetailIntent.Load -> load()
             HistoryDetailIntent.Delete -> delete()
             HistoryDetailIntent.TogglePin -> togglePin()
+            is HistoryDetailIntent.ToggleCategory -> toggleCategory(intent.categoryId)
             HistoryDetailIntent.Back -> viewModelScope.launch {
                 _effect.send(HistoryDetailEffect.NavigateBack)
             }
@@ -56,9 +58,45 @@ internal class HistoryDetailViewModel(
                             isPinned = it.isPinned,
                             sourceDeviceName = deviceName,
                             type = HistoryEntryType.fromText(it.text),
+                            isFavorite = it.isFavorite,
+                            expiresAtMillis = it.expiresAtMillis,
                         )
                     },
                     isLoading = false,
+                )
+            }
+        }
+        // US-023: категории и их назначение — отдельные потоки: назначение
+        // меняется в UI, а список категорий — в настройках.
+        viewModelScope.launch {
+            repository.observeCategories()
+                .catch { emit(emptyList()) }
+                .collect { categories -> _state.update { it.copy(categories = categories) } }
+        }
+        viewModelScope.launch {
+            repository.observeCategoryIds(eventId)
+                .catch { emit(emptyList()) }
+                .collect { ids ->
+                    _state.update { it.copy(assignedCategoryIds = ids.toSet()) }
+                }
+        }
+    }
+
+    private fun toggleCategory(categoryId: String) {
+        viewModelScope.launch {
+            val assigned = categoryId in _state.value.assignedCategoryIds
+            val target = !assigned
+            // Сбой записи не меняет состояние: список остаётся правдой БД.
+            if (runCatching { repository.setCategory(eventId, categoryId, target) }.isFailure) {
+                return@launch
+            }
+            _state.update { state ->
+                state.copy(
+                    assignedCategoryIds = if (target) {
+                        state.assignedCategoryIds + categoryId
+                    } else {
+                        state.assignedCategoryIds - categoryId
+                    },
                 )
             }
         }

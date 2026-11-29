@@ -10,4 +10,9 @@ internal sealed interface AuthIntent {
     data object Submit : AuthIntent
 
     data object ToggleMode : AuthIntent
+
+    /** US-025: гостевой код из QR/ссылки. */
+    data class GuestCodeChanged(val value: String) : AuthIntent
+
+    data object JoinAsGuest : AuthIntent
 }

@@ -2,6 +2,7 @@ package io.github.slavikjunior.syncclip.core.datastore
 
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,6 +42,7 @@ internal class SessionPreferences(
             preferences[USER_ID] = session.userId
             preferences[ACCESS_TOKEN] = session.accessToken
             preferences[REFRESH_TOKEN] = session.refreshToken
+            preferences[GUEST] = session.isGuest
         }
         currentState.value = SessionState.SignedIn(session)
         shareBridge().session(session.userId, session.accessToken)
@@ -71,14 +73,19 @@ internal class SessionPreferences(
         val userId = preferences[USER_ID]
         val accessToken = preferences[ACCESS_TOKEN]
         val refreshToken = preferences[REFRESH_TOKEN]
-        if (userId == null || accessToken == null || refreshToken == null) {
+        val guest = preferences[GUEST] ?: false
+        // Гостю refresh не выдаётся (FR-1.6), поэтому пустой refresh допустим
+        // только для гостевой сессии.
+        val missingRefresh = refreshToken.isNullOrEmpty() && !guest
+        if (userId == null || accessToken == null || missingRefresh) {
             SessionState.SignedOut
         } else {
             SessionState.SignedIn(
                 SessionSnapshot(
                     userId = userId,
                     accessToken = accessToken,
-                    refreshToken = refreshToken,
+                    refreshToken = refreshToken.orEmpty(),
+                    isGuest = guest,
                 ),
             )
         }
@@ -88,5 +95,6 @@ internal class SessionPreferences(
         val USER_ID = stringPreferencesKey("session.user_id")
         val ACCESS_TOKEN = stringPreferencesKey("session.access_token")
         val REFRESH_TOKEN = stringPreferencesKey("session.refresh_token")
+        val GUEST = booleanPreferencesKey("session.is_guest")
     }
 }

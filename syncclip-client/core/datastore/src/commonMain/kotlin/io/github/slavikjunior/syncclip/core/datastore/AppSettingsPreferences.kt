@@ -75,6 +75,16 @@ internal class AppSettingsPreferences(
         return true
     }
 
+    override suspend fun setPrivacyMode(enabled: Boolean) {
+        dataStore.edit { preferences -> preferences[PRIVACY_MODE] = enabled }
+    }
+
+    override suspend fun setSessionTimeoutMinutes(minutes: Int): Boolean {
+        if (!AppSettingsRules.isValidSessionTimeout(minutes)) return false
+        dataStore.edit { preferences -> preferences[SESSION_TIMEOUT_MINUTES] = minutes }
+        return true
+    }
+
     private fun Preferences.toSettings(): AppSettings {
         val defaults = AppSettings()
         return AppSettings(
@@ -96,6 +106,10 @@ internal class AppSettingsPreferences(
                 biometricLock = this[BIOMETRIC_LOCK] ?: false,
                 timeoutMinutes = AppSettingsRules.timeoutOr(this[BIOMETRIC_TIMEOUT_MINUTES]),
             ),
+            privacyMode = this[PRIVACY_MODE] ?: false,
+            sessionTimeoutMinutes = this[SESSION_TIMEOUT_MINUTES]
+                ?.takeIf(AppSettingsRules::isValidSessionTimeout)
+                ?: AppSettings.DEFAULT_SESSION_TIMEOUT_MINUTES,
         )
     }
 
@@ -115,5 +129,8 @@ internal class AppSettingsPreferences(
 
         val BIOMETRIC_LOCK = booleanPreferencesKey("security.biometric_lock")
         val BIOMETRIC_TIMEOUT_MINUTES = intPreferencesKey("security.biometric_timeout_minutes")
+
+        val PRIVACY_MODE = booleanPreferencesKey("privacy.mode")
+        val SESSION_TIMEOUT_MINUTES = intPreferencesKey("security.session_timeout_minutes")
     }
 }

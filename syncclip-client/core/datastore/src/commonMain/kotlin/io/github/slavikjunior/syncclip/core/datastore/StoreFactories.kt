@@ -16,7 +16,8 @@ public fun createDeviceIdentityStore(dataStore: DataStore<Preferences>): DeviceI
 
 public fun createClipboardSettingsStore(
     dataStore: DataStore<Preferences>,
-): ClipboardSettingsStore = ClipboardSettingsPreferences(dataStore)
+    nowMillis: () -> Long = { kotlin.time.Clock.System.now().toEpochMilliseconds() },
+): ClipboardSettingsStore = ClipboardSettingsPreferences(dataStore, nowMillis)
 
 public fun createAppSettingsStore(
     dataStore: DataStore<Preferences>,

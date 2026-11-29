@@ -2,6 +2,7 @@ package io.github.slavikjunior.syncclip.feature.history.impl.presentation.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,9 +40,26 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import io.github.slavikjunior.syncclip.core.designsystem.adaptive.isWideWindow
 import io.github.slavikjunior.syncclip.core.designsystem.component.ClipboardCard
@@ -54,12 +72,15 @@ import io.github.slavikjunior.syncclip.core.designsystem.preview.FormFactorPrevi
 import io.github.slavikjunior.syncclip.core.designsystem.theme.LocalSyncClipColors
 import io.github.slavikjunior.syncclip.core.designsystem.theme.SyncClipSpacing
 import io.github.slavikjunior.syncclip.core.designsystem.theme.SyncClipTheme
+import io.github.slavikjunior.syncclip.core.platform.FailureLog
+import io.github.slavikjunior.syncclip.feature.history.impl.domain.model.HistoryCategory
 import io.github.slavikjunior.syncclip.feature.history.impl.domain.model.HistoryEntryType
 import io.github.slavikjunior.syncclip.feature.history.impl.presentation.state.HistoryEntryUi
 import io.github.slavikjunior.syncclip.feature.history.impl.presentation.state.HistoryFilter
 import io.github.slavikjunior.syncclip.feature.history.impl.presentation.state.HistoryIntent
 import io.github.slavikjunior.syncclip.feature.history.impl.presentation.state.HistoryUiState
 import io.github.slavikjunior.syncclip.shared.model.DeviceIcon
+import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
 import syncclip.feature.history.impl.generated.resources.Res
 import syncclip.feature.history.impl.generated.resources.history_count
@@ -69,6 +90,7 @@ import syncclip.feature.history.impl.generated.resources.history_empty_title
 import syncclip.feature.history.impl.generated.resources.history_favorites_empty
 import syncclip.feature.history.impl.generated.resources.history_favorites_empty_title
 import syncclip.feature.history.impl.generated.resources.history_favorite
+import syncclip.feature.history.impl.generated.resources.history_filter_all
 import syncclip.feature.history.impl.generated.resources.history_found
 import syncclip.feature.history.impl.generated.resources.history_load_more
 import syncclip.feature.history.impl.generated.resources.history_pin
@@ -143,9 +165,27 @@ private fun HistoryListPane(
     onIntent: (HistoryIntent) -> Unit,
     nowMillis: Long,
 ) {
+    val rootFocus = remember { FocusRequester() }
+    val searchFocus = remember { FocusRequester() }
+    // US-026: клавиатурные шорткаты работают, когда фокус внутри экрана.
+    // Корень забирает фокус при открытии, поиск — по Ctrl/⌘+F.
+    LaunchedEffect(Unit) {
+        runCatching { rootFocus.requestFocus() }
+            .onFailure { error -> FailureLog.report("HistoryContent.focus", error) }
+    }
     Column(
         modifier = modifier
             .statusBarsPadding()
+            .focusRequester(rootFocus)
+            .focusable()
+            .onPreviewKeyEvent { event ->
+                handleHistoryShortcut(
+                    event = event,
+                    state = state,
+                    onIntent = onIntent,
+                    focusSearch = { searchFocus.requestFocus() },
+                )
+            }
             .padding(horizontal = SyncClipSpacing.screen),
     ) {
         Spacer(modifier = Modifier.height(SyncClipSpacing.xs))
@@ -164,12 +204,21 @@ private fun HistoryListPane(
             } else {
                 null
             },
+            focusRequester = searchFocus,
         )
         Spacer(modifier = Modifier.height(SyncClipSpacing.md))
         HistoryFilterChips(
             selected = state.filter,
             onSelect = { filter -> onIntent(HistoryIntent.SetFilter(filter)) },
         )
+        if (state.categories.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(SyncClipSpacing.sm))
+            HistoryCategoryChips(
+                categories = state.categories,
+                selectedId = state.selectedCategoryId,
+                onSelect = { id -> onIntent(HistoryIntent.SetCategory(id)) },
+            )
+        }
         Spacer(modifier = Modifier.height(SyncClipSpacing.lg))
         val trailing = if (state.filter == HistoryFilter.ALL) {
             stringResource(Res.string.history_count, state.entries.size, state.totalCount)
@@ -298,6 +347,65 @@ private fun HistoryFilterChips(
 }
 
 @Composable
+private fun HistoryCategoryChips(
+    categories: List<HistoryCategory>,
+    selectedId: String?,
+    onSelect: (String?) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        FilterChip(
+            selected = selectedId == null,
+            onClick = { onSelect(null) },
+            label = {
+                Text(
+                    text = stringResource(Res.string.history_filter_all),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            },
+            colors = FilterChipDefaults.filterChipColors(
+                containerColor = scheme.surface,
+                labelColor = scheme.onSurfaceVariant,
+                selectedContainerColor = scheme.primaryContainer,
+                selectedLabelColor = scheme.onPrimaryContainer,
+            ),
+        )
+        categories.forEach { category ->
+            val selected = category.id == selectedId
+            FilterChip(
+                selected = selected,
+                onClick = { onSelect(if (selected) null else category.id) },
+                label = {
+                    Text(
+                        text = category.name,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                },
+                leadingIcon = {
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(Color(category.color)),
+                    )
+                },
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = scheme.surface,
+                    labelColor = scheme.onSurfaceVariant,
+                    selectedContainerColor = scheme.primaryContainer,
+                    selectedLabelColor = scheme.onPrimaryContainer,
+                ),
+            )
+        }
+    }
+}
+
+@Composable
 private fun HistoryList(
     modifier: Modifier,
     state: HistoryUiState,
@@ -356,6 +464,7 @@ private fun HistoryList(
                     HistoryEntryRow(
                         entry = entry,
                         query = state.query,
+                        privacyMode = state.privacyMode,
                         // Выбранная запись — та, что сейчас открыта в детали.
                         isSelected = entry.id == state.selectedEntryId,
                         nowMillis = nowMillis,
@@ -401,10 +510,22 @@ private fun HistoryList(
 private fun HistoryEntryRow(
     entry: HistoryEntryUi,
     query: String,
+    privacyMode: Boolean,
     isSelected: Boolean,
     nowMillis: Long,
     onIntent: (HistoryIntent) -> Unit,
 ) {
+    // US-027: в режиме конфиденциальности текст скрыт, а клик показывает его
+    // на 3 секунды. Навигация в деталь — только по уже раскрытой карточке,
+    // иначе «показать» и «открыть» конкурировали бы за один тап.
+    var revealed by remember(entry.id) { mutableStateOf(false) }
+    val hidden = privacyMode && !revealed
+    LaunchedEffect(revealed, entry.id) {
+        if (revealed) {
+            delay(PRIVACY_REVEAL_MS)
+            revealed = false
+        }
+    }
     val deleteLabel = stringResource(Res.string.history_delete)
     val pinLabel = stringResource(
         if (entry.isPinned) Res.string.history_unpin_swipe else Res.string.history_pin_swipe,
@@ -473,11 +594,15 @@ private fun HistoryEntryRow(
         },
         content = {
             ClipboardCard(
-                text = HighlightText(
-                    text = entry.text,
-                    query = query,
-                    color = MaterialTheme.colorScheme.tertiaryContainer,
-                ),
+                text = if (hidden) {
+                    AnnotatedString(PrivacyMask.mask(entry.text))
+                } else {
+                    HighlightText(
+                        text = entry.text,
+                        query = query,
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                    )
+                },
                 type = entry.type.toClipboardCardType(),
                 typeLabel = HistoryTypeLabel(entry.type),
                 sourceLabel = HistorySourceLabel(entry),
@@ -489,7 +614,13 @@ private fun HistoryEntryRow(
                 isSelected = isSelected,
                 // Клик всегда открывает деталь: на широком окне её показывает
                 // detail-pane той же сцены, на узком — отдельный экран.
-                onClick = { onIntent(HistoryIntent.Select(entry.id, navigate = true)) },
+                onClick = {
+                    if (hidden) {
+                        revealed = true
+                    } else {
+                        onIntent(HistoryIntent.Select(entry.id, navigate = true))
+                    }
+                },
                 // US-020: двойной тап копирует текст в системный буфер.
                 onDoubleClick = { onIntent(HistoryIntent.CopyToClipboard(entry.id)) },
                 onPinClick = { onIntent(HistoryIntent.TogglePin(entry.id)) },
@@ -512,6 +643,73 @@ private fun HistoryEntryRow(
             )
         },
     )
+}
+
+/** Сколько текст остаётся видимым после тапа в privacy mode (US-027). */
+private const val PRIVACY_REVEAL_MS = 3_000L
+
+/** US-026: Ctrl/⌘+1…9 копируют N-ю запись списка. */
+private val DIGIT_KEYS: List<Key> = listOf(
+    Key.One,
+    Key.Two,
+    Key.Three,
+    Key.Four,
+    Key.Five,
+    Key.Six,
+    Key.Seven,
+    Key.Eight,
+    Key.Nine,
+)
+
+/**
+ * US-026: горячие клавиши внутри приложения.
+ *
+ * Глобальный `Ctrl/Cmd+Shift+V` живёт в `:app:desktopApp` (окно может быть
+ * скрыто), а эти комбинации работают, пока фокус внутри экрана истории.
+ */
+private fun handleHistoryShortcut(
+    event: KeyEvent,
+    state: HistoryUiState,
+    onIntent: (HistoryIntent) -> Unit,
+    focusSearch: () -> Unit,
+): Boolean {
+    if (event.type != KeyEventType.KeyDown) return false
+    val modifier = event.isCtrlPressed || event.isMetaPressed
+    val selectedId = state.selectedEntryId ?: state.entries.firstOrNull()?.id
+    return when {
+        modifier && (event.key == Key.F || event.key == Key.K) -> {
+            focusSearch()
+            true
+        }
+
+        modifier && event.key == Key.P -> {
+            selectedId?.let { onIntent(HistoryIntent.TogglePin(it)) }
+            selectedId != null
+        }
+
+        modifier -> {
+            val index = DIGIT_KEYS.indexOf(event.key)
+            val entry = state.entries.getOrNull(index)
+            if (index >= 0 && entry != null) {
+                onIntent(HistoryIntent.CopyToClipboard(entry.id))
+                true
+            } else {
+                false
+            }
+        }
+
+        event.key == Key.Delete && selectedId != null -> {
+            onIntent(HistoryIntent.Delete(selectedId))
+            true
+        }
+
+        event.key == Key.Escape && state.query.isNotEmpty() -> {
+            onIntent(HistoryIntent.ClearQuery)
+            true
+        }
+
+        else -> false
+    }
 }
 
 @Composable

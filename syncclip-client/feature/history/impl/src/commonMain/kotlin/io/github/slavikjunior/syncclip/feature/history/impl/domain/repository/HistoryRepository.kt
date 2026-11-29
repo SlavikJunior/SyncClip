@@ -1,12 +1,31 @@
 package io.github.slavikjunior.syncclip.feature.history.impl.domain.repository
 
+import io.github.slavikjunior.syncclip.feature.history.impl.domain.model.HistoryCategory
 import io.github.slavikjunior.syncclip.feature.history.impl.domain.model.HistoryEntry
 import kotlinx.coroutines.flow.Flow
 
 internal interface HistoryRepository {
-    fun observePage(query: String, limit: Int, offset: Int): Flow<List<HistoryEntry>>
+    /** US-023: [categoryId] != null — только записи этой категории. */
+    fun observePage(
+        query: String,
+        categoryId: String? = null,
+        limit: Int,
+        offset: Int,
+    ): Flow<List<HistoryEntry>>
     suspend fun count(query: String): Int
+
+    /** US-023: размер выборки внутри категории. */
+    suspend fun countInCategory(categoryId: String): Int
+
     suspend fun findById(id: String): HistoryEntry?
+
+    /** US-023: категории, включая предустановленные. */
+    fun observeCategories(): Flow<List<HistoryCategory>>
+
+    /** US-023: id категорий конкретной записи. */
+    fun observeCategoryIds(eventId: String): Flow<List<String>>
+
+    suspend fun setCategory(eventId: String, categoryId: String, assigned: Boolean)
 
     /**
      * Первая страница без поискового запроса из памяти — для мгновенной

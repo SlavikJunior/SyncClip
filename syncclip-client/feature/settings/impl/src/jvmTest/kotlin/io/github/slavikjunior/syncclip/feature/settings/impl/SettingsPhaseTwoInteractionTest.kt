@@ -88,7 +88,7 @@ class SettingsPhaseTwoInteractionTest {
     @Test
     fun `sections of phase two are rendered`() {
         val expected = listOf("Notifications", "Privacy", "Security", "History archive")
-        runDesktopComposeUiTest(width = 420, height = 2000) {
+        runDesktopComposeUiTest(width = 420, height = 4200) {
             setContent {
                 SyncClipTheme {
                     SettingsContent(

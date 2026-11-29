@@ -17,7 +17,15 @@ public data class AppSettings(
     /** US-021: автоудаление записей, похожих на пароли и токены. */
     val autoClearSensitive: Boolean = false,
     val security: SecuritySettings = SecuritySettings(),
-)
+    /** US-027: текст в карточках истории скрыт до тапа. */
+    val privacyMode: Boolean = false,
+    /** US-028: автовыход после бездействия; `0` — никогда. */
+    val sessionTimeoutMinutes: Int = DEFAULT_SESSION_TIMEOUT_MINUTES,
+) {
+    public companion object {
+        public const val DEFAULT_SESSION_TIMEOUT_MINUTES: Int = 0
+    }
+}
 
 /** Внешний вид: режим, палитра, seed случайной темы, масштаб шрифта. */
 public data class AppearanceSettings(

@@ -1,0 +1,120 @@
+package io.github.slavikjunior.syncclip.feature.settings.impl.presentation.state
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import io.github.slavikjunior.syncclip.core.platform.FailureLog
+import io.github.slavikjunior.syncclip.feature.settings.impl.domain.repository.HistoryInsightsRepository
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlin.time.Clock
+import syncclip.feature.settings.impl.generated.resources.Res
+import syncclip.feature.settings.impl.generated.resources.settings_duplicates_deleted
+import syncclip.feature.settings.impl.generated.resources.settings_statistics_error
+
+internal class StatisticsViewModel(
+    private val repository: HistoryInsightsRepository,
+    private val nowMillis: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+) : ViewModel() {
+
+    private val _state = MutableStateFlow(StatisticsUiState())
+    val state: StateFlow<StatisticsUiState> = _state.asStateFlow()
+
+    private val _effect = Channel<StatisticsEffect>(Channel.BUFFERED)
+    val effect: Flow<StatisticsEffect> = _effect.receiveAsFlow()
+
+    fun handleIntent(intent: StatisticsIntent) {
+        when (intent) {
+            StatisticsIntent.Load -> load()
+            StatisticsIntent.FindDuplicates -> findDuplicates()
+            is StatisticsIntent.ExpandDuplicates -> expandDuplicates(intent.text)
+            StatisticsIntent.RequestDeleteDuplicates -> {
+                if (_state.value.duplicates.isNotEmpty()) {
+                    _state.update { it.copy(confirmDelete = true) }
+                }
+            }
+
+            StatisticsIntent.ConfirmDeleteDuplicates -> deleteDuplicates()
+            StatisticsIntent.DismissConfirm -> _state.update { it.copy(confirmDelete = false) }
+            StatisticsIntent.DismissError -> _state.update { it.copy(error = null) }
+        }
+    }
+
+    private fun load() {
+        viewModelScope.launch {
+            _state.update { it.copy(isLoading = true) }
+            val statistics = runCatching { repository.statistics(nowMillis()) }.getOrNull()
+            _state.update {
+                it.copy(
+                    statistics = statistics ?: it.statistics,
+                    isLoading = false,
+                    error = if (statistics == null) {
+                        Res.string.settings_statistics_error
+                    } else {
+                        null
+                    },
+                )
+            }
+        }
+    }
+
+    private fun findDuplicates() {
+        viewModelScope.launch {
+            _state.update { it.copy(isLoading = true, expandedText = null, copies = emptyList()) }
+            val duplicates = runCatching { repository.duplicates() }.getOrNull()
+            _state.update {
+                it.copy(
+                    duplicates = duplicates.orEmpty(),
+                    duplicatesLoaded = duplicates != null,
+                    isLoading = false,
+                    error = if (duplicates == null) {
+                        Res.string.settings_statistics_error
+                    } else {
+                        null
+                    },
+                )
+            }
+        }
+    }
+
+    private fun expandDuplicates(text: String) {
+        viewModelScope.launch {
+            if (_state.value.expandedText == text) {
+                _state.update { it.copy(expandedText = null, copies = emptyList()) }
+                return@launch
+            }
+            val copies = runCatching { repository.copies(text) }.getOrNull().orEmpty()
+            _state.update { it.copy(expandedText = text, copies = copies) }
+        }
+    }
+
+    private fun deleteDuplicates() {
+        viewModelScope.launch {
+            _state.update { it.copy(confirmDelete = false, isDeleting = true) }
+            val removed = runCatching { repository.deleteDuplicates() }.getOrNull()
+            if (removed == null) {
+                FailureLog.report(
+                    "StatisticsViewModel.deleteDuplicates",
+                    IllegalStateException("duplicate cleanup failed"),
+                )
+            }
+            _state.update { it.copy(isDeleting = false) }
+            if (removed != null) {
+                _effect.send(
+                    StatisticsEffect.ShowMessage(
+                        message = Res.string.settings_duplicates_deleted,
+                        args = listOf(removed),
+                    ),
+                )
+                // Список пересобирается: после удаления дублей статистика другая.
+                findDuplicates()
+                load()
+            }
+        }
+    }
+}

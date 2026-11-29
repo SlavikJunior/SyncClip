@@ -16,4 +16,8 @@
     <string name="auth_error_not_supported">Firebase-авторизация недоступна на этой платформе</string>
     <string name="auth_error_unknown">Что-то пошло не так. Повторите попытку</string>
     <string name="auth_error_invalid_input">Проверьте введённые данные</string>
+    <string name="auth_guest_title">Гостевой доступ</string>
+    <string name="auth_guest_code">Гостевой код или ссылка</string>
+    <string name="auth_guest_hint">Отсканируйте QR на основном устройстве или вставьте syncclip://guest?token=…</string>
+    <string name="auth_guest_join">Войти как гость</string>
 </resources>

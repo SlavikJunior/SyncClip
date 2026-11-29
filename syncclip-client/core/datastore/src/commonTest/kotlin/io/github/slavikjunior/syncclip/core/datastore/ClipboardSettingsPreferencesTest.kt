@@ -5,9 +5,11 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -98,6 +100,39 @@ internal class ClipboardSettingsPreferencesTest {
         val settings = createClipboardSettingsStore(broken).current()
 
         assertEquals(ClipboardSettings(), settings)
+    }
+
+    @Test
+    fun `pause makes sync offline until the deadline`() = runTest {
+        val base = 1_000_000L
+        val store = createClipboardSettingsStore(dataStore) { base + testScheduler.currentTime }
+        store.setPauseUntil(base + 60_000)
+
+        val paused = store.current()
+        assertFalse(paused.isOnline)
+        assertEquals(base + 60_000, paused.pauseUntilMillis)
+
+        // Поток сам эмитит «снова онлайн», когда срок паузы истёк.
+        val online = async { store.state.first { it.isOnline } }
+        advanceTimeBy(60_001)
+        assertEquals(true, online.await().isOnline)
+        assertEquals(null, online.await().pauseUntilMillis)
+    }
+
+    @Test
+    fun `manual offline cancels a pending pause and stays offline`() = runTest {
+        val base = 1_000_000L
+        val store = createClipboardSettingsStore(dataStore) { base + testScheduler.currentTime }
+        store.setPauseUntil(base + 60_000)
+        store.setOnline(false)
+
+        val settings = store.current()
+        assertFalse(settings.isOnline)
+        assertEquals(null, settings.pauseUntilMillis)
+
+        // Истечение срока не включает синхронизацию: пользователь выключил её сам.
+        advanceTimeBy(120_000)
+        assertFalse(store.current().isOnline)
     }
 
     /**

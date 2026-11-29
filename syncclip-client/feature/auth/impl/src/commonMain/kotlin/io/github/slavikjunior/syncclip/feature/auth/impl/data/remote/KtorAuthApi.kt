@@ -66,6 +66,20 @@ internal class KtorAuthApi(
             }
         }
 
+    override suspend fun exchangeGuest(
+        request: GuestExchangeRequestDto,
+    ): Result<GuestExchangeDto> = runCatching {
+        val response = client.post("v1/auth/guest/exchange") {
+            contentType(ContentType.Application.Json)
+            setBody(request)
+        }
+        val body = response.bodyAsText()
+        if (!response.status.isSuccess()) {
+            throw AuthHttpException(response.status.value, body.errorCode())
+        }
+        json.decodeFromString<GuestExchangeDto>(body)
+    }
+
     private fun String.errorCode(): String? =
         runCatching { json.decodeFromString<ApiErrorDto>(this).error }.getOrNull()
 }

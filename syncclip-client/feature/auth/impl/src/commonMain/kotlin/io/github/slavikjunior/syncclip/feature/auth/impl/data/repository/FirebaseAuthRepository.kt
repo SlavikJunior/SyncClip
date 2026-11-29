@@ -15,9 +15,11 @@ import io.github.slavikjunior.syncclip.feature.auth.impl.data.remote.AuthHttpExc
 import io.github.slavikjunior.syncclip.feature.auth.impl.data.remote.AuthTokensDto
 import io.github.slavikjunior.syncclip.feature.auth.impl.data.remote.FcmRegisterRequestDto
 import io.github.slavikjunior.syncclip.feature.auth.impl.data.remote.FirebaseLoginRequestDto
+import io.github.slavikjunior.syncclip.feature.auth.impl.data.remote.GuestExchangeRequestDto
 import io.github.slavikjunior.syncclip.feature.auth.impl.data.remote.PasswordAuthRequestDto
 import io.github.slavikjunior.syncclip.feature.auth.impl.domain.model.AuthFailureReason
 import io.github.slavikjunior.syncclip.feature.auth.impl.domain.model.AuthResult
+import io.github.slavikjunior.syncclip.feature.auth.impl.domain.model.GuestInviteCode
 import io.github.slavikjunior.syncclip.feature.auth.impl.domain.repository.AuthRepository
 import kotlinx.io.IOException
 
@@ -64,6 +66,33 @@ internal class FirebaseAuthRepository(
         val token = pushTokens.currentToken()?.takeIf { it.isNotBlank() } ?: return
         val identity = deviceIdentityStore.identity()
         api.registerFcmToken(FcmRegisterRequestDto(deviceId = identity.deviceId, fcmToken = token))
+    }
+
+    override suspend fun joinAsGuest(inviteCode: String): AuthResult {
+        val inviteToken = GuestInviteCode.parse(inviteCode)
+            ?: return AuthResult.Failure(AuthFailureReason.INVALID_INPUT)
+        val identity = deviceIdentityStore.identity()
+        val request = GuestExchangeRequestDto(
+            inviteToken = inviteToken,
+            deviceId = identity.deviceId,
+            deviceName = identity.deviceName,
+            osType = identity.osType,
+        )
+        return api.exchangeGuest(request).fold(
+            onSuccess = { guest ->
+                sessionStore.save(
+                    SessionSnapshot(
+                        userId = guest.userId,
+                        accessToken = guest.accessToken,
+                        // Гостю refresh не выдаётся; пустая строка — явный признак.
+                        refreshToken = "",
+                        isGuest = true,
+                    ),
+                )
+                AuthResult.Success
+            },
+            onFailure = { error -> AuthResult.Failure(error.toReason()) },
+        )
     }
 
     private suspend fun authenticate(

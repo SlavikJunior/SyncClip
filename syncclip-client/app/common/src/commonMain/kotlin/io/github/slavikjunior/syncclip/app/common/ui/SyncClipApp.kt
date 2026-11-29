@@ -3,11 +3,13 @@ package io.github.slavikjunior.syncclip.app.common.ui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -19,6 +21,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
@@ -41,6 +46,7 @@ import io.github.slavikjunior.syncclip.core.designsystem.component.SyncClipNavig
 import io.github.slavikjunior.syncclip.core.designsystem.component.SyncClipNavigationScaffold
 import io.github.slavikjunior.syncclip.core.designsystem.theme.FontScale
 import io.github.slavikjunior.syncclip.core.designsystem.theme.RandomTheme
+import io.github.slavikjunior.syncclip.core.designsystem.theme.SyncClipSpacing
 import io.github.slavikjunior.syncclip.core.designsystem.theme.SyncClipTheme
 import io.github.slavikjunior.syncclip.core.designsystem.theme.ThemePreset
 import io.github.slavikjunior.syncclip.core.designsystem.theme.ThemeState
@@ -54,12 +60,17 @@ import io.github.slavikjunior.syncclip.feature.auth.impl.authNavEntry
 import io.github.slavikjunior.syncclip.feature.history.api.navigation.HistoryDetailRoute
 import io.github.slavikjunior.syncclip.feature.history.impl.historyNavEntry
 import io.github.slavikjunior.syncclip.feature.settings.impl.settingsNavEntry
+import io.github.slavikjunior.syncclip.feature.settings.api.navigation.StatisticsRoute
 import io.github.slavikjunior.syncclip.feature.sync.api.E2eeKeyProvisioner
 import io.github.slavikjunior.syncclip.feature.sync.impl.syncNavEntry
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
+import syncclip.app.common.generated.resources.Res
+import syncclip.app.common.generated.resources.session_expired
+import kotlin.time.Clock
 
 /**
  * Корневой экран приложения. Единственное место, где composition root связывает
@@ -74,6 +85,11 @@ import org.koin.compose.koinInject
 public fun SyncClipApp() {
     var theme by remember { mutableStateOf(ThemeState()) }
     var fontScale by remember { mutableStateOf(FontScale.MEDIUM) }
+    var sessionTimeoutMinutes by remember {
+        mutableStateOf(AppSettings.DEFAULT_SESSION_TIMEOUT_MINUTES)
+    }
+    var sessionExpired by remember { mutableStateOf(false) }
+    var lastActivityMillis by remember { mutableStateOf(Clock.System.now().toEpochMilliseconds()) }
     val appSettingsStore: AppSettingsStore = koinInject()
     val biometrics: BiometricAuthenticator = koinInject()
     val sessionStore: SessionStore = koinInject()
@@ -110,8 +126,40 @@ public fun SyncClipApp() {
         }
     }
 
-    // Ключ читается из Keystore/Keychain один раз за процесс: до этого нельзя
-    // решать, показывать мастер-пароль или сразу основной экран.
+    // US-028: таймаут автовыхода перечитывается при любом изменении настроек —
+    // экран настроек живёт отдельно, а решение принимает корень приложения.
+    LaunchedEffect(appSettingsStore) {
+        appSettingsStore.state
+            .catch { error -> FailureLog.report("SyncClipApp.sessionTimeout", error) }
+            .collect { settings -> sessionTimeoutMinutes = settings.sessionTimeoutMinutes }
+    }
+
+    // Любое взаимодействие сбрасывает таймер бездействия.
+    LaunchedEffect(sessionState) {
+        if (sessionState is SessionState.SignedIn) {
+            lastActivityMillis = Clock.System.now().toEpochMilliseconds()
+            sessionExpired = false
+        }
+    }
+
+    // US-028: по истечении таймаута сессия и ключ E2EE стираются, приложение
+    // возвращается на экран входа. WebSocket останавливает SyncRuntime: он
+    // реагирует на смену SessionState.
+    LaunchedEffect(sessionState, sessionTimeoutMinutes) {
+        if (sessionState !is SessionState.SignedIn || sessionTimeoutMinutes <= 0) return@LaunchedEffect
+        while (true) {
+            delay(SESSION_TIMEOUT_TICK_MS)
+            val idleMillis = Clock.System.now().toEpochMilliseconds() - lastActivityMillis
+            if (idleMillis >= sessionTimeoutMinutes * 60_000L) {
+                ignoreFailure("SyncClipApp.sessionTimeout.logout") {
+                    sessionStore.clear()
+                    keyStore.clear()
+                }
+                sessionExpired = true
+                break
+            }
+        }
+    }
     LaunchedEffect(Unit) {
         keyStore.hydrate()
         keyHydrated = true
@@ -174,9 +222,20 @@ public fun SyncClipApp() {
 
     SyncClipTheme(theme = theme, fontScale = fontScale.multiplier) {
         Surface(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                // US-028: активность — любое касание/клик/скролл.
+                .pointerInput(sessionState, sessionTimeoutMinutes) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            awaitPointerEvent(PointerEventPass.Initial)
+                            lastActivityMillis = Clock.System.now().toEpochMilliseconds()
+                        }
+                    }
+                },
             color = MaterialTheme.colorScheme.background,
         ) {
+            Box(modifier = Modifier.fillMaxSize()) {
             when (sessionState) {
                 SessionState.Loading -> Box(
                     modifier = Modifier.fillMaxSize(),
@@ -221,7 +280,33 @@ public fun SyncClipApp() {
                     }
                 }
             }
+                if (sessionExpired) {
+                    SessionExpiredBanner(modifier = Modifier.align(Alignment.BottomCenter))
+                }
+            }
         }
+    }
+}
+
+/** US-028: сообщение после автовыхода (заменяет Toast на всех платформах). */
+@Composable
+private fun SessionExpiredBanner(modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier
+            .wrapContentSize()
+            .padding(SyncClipSpacing.lg),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+    ) {
+        Text(
+            text = stringResource(Res.string.session_expired),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(
+                horizontal = SyncClipSpacing.lg,
+                vertical = SyncClipSpacing.sm,
+            ),
+        )
     }
 }
 
@@ -299,6 +384,9 @@ private fun AppLayout(
                     onThemeChange = onThemeChange,
                     onRegenerateRandomTheme = onRegenerateRandomTheme,
                     onFontScaleChange = onFontScaleChange,
+                    onOpenStatistics = { settingsStack.push(StatisticsRoute()) },
+                    onOpenDuplicates = { settingsStack.push(StatisticsRoute(openDuplicates = true)) },
+                    onBackFromStatistics = { settingsStack.removeLastOrNull() },
                 )
             },
         )
@@ -316,3 +404,6 @@ private fun AuthFlow(onAuthenticated: () -> Unit) {
         },
     )
 }
+
+/** Период проверки бездействия: 5 секунд — компромисс между точностью и батареей. */
+private const val SESSION_TIMEOUT_TICK_MS = 5_000L

@@ -10,4 +10,9 @@ data class SessionSnapshot(
     val userId: String,
     val accessToken: String,
     val refreshToken: String,
+    /**
+     * US-025: гостевая сессия (FR-1.6). У неё нет refresh-токена: по истечении
+     * часа сервер отвечает `401`, и приложение возвращает экран входа.
+     */
+    val isGuest: Boolean = false,
 )

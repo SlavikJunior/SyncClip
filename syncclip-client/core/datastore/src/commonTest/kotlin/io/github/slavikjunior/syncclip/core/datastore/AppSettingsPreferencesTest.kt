@@ -35,6 +35,38 @@ internal class AppSettingsPreferencesTest {
         // US-022: блокировка выключена, таймаут — 5 минут.
         assertFalse(settings.security.biometricLock)
         assertEquals(5, settings.security.timeoutMinutes)
+        // US-027/US-028: privacy mode выключен, автовыход — «никогда».
+        assertFalse(settings.privacyMode)
+        assertEquals(0, settings.sessionTimeoutMinutes)
+    }
+
+    @Test
+    fun `privacy mode and session timeout are persisted`() = runTest {
+        store.setPrivacyMode(true)
+        assertTrue(store.setSessionTimeoutMinutes(30))
+
+        val settings = store.current()
+        assertTrue(settings.privacyMode)
+        assertEquals(30, settings.sessionTimeoutMinutes)
+    }
+
+    @Test
+    fun `session timeout outside the allowed steps is rejected`() = runTest {
+        assertFalse(store.setSessionTimeoutMinutes(1))
+        assertFalse(store.setSessionTimeoutMinutes(-15))
+        assertEquals(0, store.current().sessionTimeoutMinutes)
+    }
+
+    @Test
+    fun `unknown session timeout on disk falls back to never`() = runTest {
+        val raw = InMemoryPreferencesDataStore()
+        raw.updateData { preferences ->
+            preferences.toMutablePreferences().apply {
+                this[intPreferencesKey("security.session_timeout_minutes")] = 7
+            }
+        }
+
+        assertEquals(0, createAppSettingsStore(raw).current().sessionTimeoutMinutes)
     }
 
     @Test

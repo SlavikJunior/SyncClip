@@ -35,4 +35,15 @@ public interface ClipboardSettingsStore {
         ttlHours: Int,
         maxBytes: Long,
     ): Boolean
+
+    /**
+     * FR-11.1: пауза синхронизации до [untilMillis].
+     *
+     * Пока пауза активна, [ClipboardSettings.isOnline] равен `false` для всех
+     * транспортов, а по истечении срока поток сам эмитит `isOnline = true`.
+     */
+    public suspend fun setPauseUntil(untilMillis: Long)
+
+    /** Снимает паузу досрочно. */
+    public suspend fun clearPause()
 }

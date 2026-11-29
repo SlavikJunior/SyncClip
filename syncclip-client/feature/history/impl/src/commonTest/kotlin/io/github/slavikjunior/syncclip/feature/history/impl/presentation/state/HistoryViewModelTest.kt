@@ -131,5 +131,9 @@ internal class HistoryViewModelTest {
             ttlHours: Int,
             maxBytes: Long,
         ) = true
+
+        override suspend fun setPauseUntil(untilMillis: Long) = Unit
+
+        override suspend fun clearPause() = Unit
     }
 }

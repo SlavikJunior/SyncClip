@@ -4,6 +4,8 @@ import io.github.slavikjunior.syncclip.feature.auth.impl.data.remote.AuthApi
 import io.github.slavikjunior.syncclip.feature.auth.impl.data.remote.AuthTokensDto
 import io.github.slavikjunior.syncclip.feature.auth.impl.data.remote.FcmRegisterRequestDto
 import io.github.slavikjunior.syncclip.feature.auth.impl.data.remote.FirebaseLoginRequestDto
+import io.github.slavikjunior.syncclip.feature.auth.impl.data.remote.GuestExchangeDto
+import io.github.slavikjunior.syncclip.feature.auth.impl.data.remote.GuestExchangeRequestDto
 import io.github.slavikjunior.syncclip.feature.auth.impl.data.remote.PasswordAuthRequestDto
 
 internal class FakeAuthApi(
@@ -15,7 +17,6 @@ internal class FakeAuthApi(
         ),
     ),
 ) : AuthApi {
-
     var lastLogin: FirebaseLoginRequestDto? = null
     var registeredTokens: MutableList<FcmRegisterRequestDto> = mutableListOf()
 
@@ -42,5 +43,22 @@ internal class FakeAuthApi(
     override suspend fun registerFcmToken(request: FcmRegisterRequestDto): Result<Unit> {
         registeredTokens += request
         return Result.success(Unit)
+    }
+
+    var guestResult: Result<GuestExchangeDto> = Result.success(
+        GuestExchangeDto(
+            userId = "guest-user",
+            deviceId = "guest-device",
+            accessToken = "guest-access",
+            expiresAt = "2026-11-29T12:00:00Z",
+        ),
+    )
+    var lastGuestRequest: GuestExchangeRequestDto? = null
+
+    override suspend fun exchangeGuest(
+        request: GuestExchangeRequestDto,
+    ): Result<GuestExchangeDto> {
+        lastGuestRequest = request
+        return guestResult
     }
 }

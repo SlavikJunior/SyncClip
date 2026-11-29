@@ -4,6 +4,7 @@ import androidx.room.Room
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import java.nio.file.Files
 import kotlin.test.Test
@@ -12,11 +13,12 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Миграция 1 → 2 (US-017, US-021) на настоящем SQLite.
+ * Миграции на настоящем SQLite: 1 → 2 (US-017, US-021) и 2 → 3 (US-023).
  *
  * Схема версии 1 создаётся вручную и помечается `user_version = 1`; Room
- * открывает файл с [ClipboardMigrations.MIGRATION_1_2] и должен добавить
- * `isFavorite`/`expiresAtMillis`, не потеряв существующих записей.
+ * открывает файл с [ClipboardMigrations.ALL] и должен довести его до текущей
+ * версии, не потеряв существующих записей, и засеять предустановленные
+ * категории.
  */
 class ClipboardMigrationTest {
 
@@ -59,6 +61,22 @@ class ClipboardMigrationTest {
                     ),
                 )
                 assertEquals(listOf("sensitive"), dao.expiredSensitiveIds(nowMillis = 6_000))
+
+                // US-023: миграция создала таблицы категорий и засеяла пресеты.
+                val categories = database.categoryDao().all()
+                assertEquals(
+                    PresetCategories.ALL.map { it.id }.sorted(),
+                    categories.map { it.id }.sorted(),
+                )
+                database.categoryDao().assign(
+                    EventCategoryEntity(eventId = "legacy", categoryId = PresetCategories.WORK_ID),
+                )
+                assertEquals(
+                    listOf("legacy"),
+                    dao.observeCategoryPage(PresetCategories.WORK_ID, limit = 10, offset = 0).first()
+                        .map { it.id },
+                )
+                assertEquals(1, dao.countInCategory(PresetCategories.WORK_ID))
             }
         } finally {
             database.close()

@@ -8,5 +8,8 @@ internal sealed interface HistoryDetailIntent {
 
     data object TogglePin : HistoryDetailIntent
 
+    /** US-023: назначить/снять категорию у записи. */
+    data class ToggleCategory(val categoryId: String) : HistoryDetailIntent
+
     data object Back : HistoryDetailIntent
 }

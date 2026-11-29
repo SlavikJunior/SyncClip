@@ -2,7 +2,9 @@ package io.github.slavikjunior.syncclip.feature.history.impl
 
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.runDesktopComposeUiTest
+import io.github.slavikjunior.syncclip.core.database.CategoryDao
 import io.github.slavikjunior.syncclip.core.database.ClipboardEventDao
+import io.github.slavikjunior.syncclip.feature.history.impl.data.repository.FakeCategoryDao
 import io.github.slavikjunior.syncclip.feature.history.impl.data.repository.FakeClipboardEventDao
 import io.github.slavikjunior.syncclip.feature.history.impl.presentation.state.HistoryDetailViewModel
 import io.github.slavikjunior.syncclip.feature.history.impl.presentation.state.HistoryViewModel
@@ -33,6 +35,7 @@ internal class HistoryViewModelWiringTest {
             modules(
                 historyModule,
                 module { single<ClipboardEventDao> { FakeClipboardEventDao() } },
+                module { single<CategoryDao> { FakeCategoryDao() } },
             )
         }
     }

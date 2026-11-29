@@ -16,4 +16,8 @@
     <string name="auth_error_not_supported">Firebase auth is unavailable on this platform</string>
     <string name="auth_error_unknown">Something went wrong. Try again</string>
     <string name="auth_error_invalid_input">Check the entered data</string>
+    <string name="auth_guest_title">Guest access</string>
+    <string name="auth_guest_code">Guest code or link</string>
+    <string name="auth_guest_hint">Scan the QR code on the main device, or paste syncclip://guest?token=…</string>
+    <string name="auth_guest_join">Join as guest</string>
 </resources>

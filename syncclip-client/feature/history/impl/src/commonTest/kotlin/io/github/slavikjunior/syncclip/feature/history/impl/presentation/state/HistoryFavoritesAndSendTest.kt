@@ -4,6 +4,7 @@ import io.github.slavikjunior.syncclip.core.clipboard.ClipboardCapture
 import io.github.slavikjunior.syncclip.core.clipboard.ClipboardGateway
 import io.github.slavikjunior.syncclip.core.clipboard.TargetedClipboardSender
 import io.github.slavikjunior.syncclip.core.clipboard.TargetedSendResult
+import io.github.slavikjunior.syncclip.feature.history.impl.domain.model.HistoryCategory
 import io.github.slavikjunior.syncclip.feature.history.impl.domain.model.HistoryEntry
 import io.github.slavikjunior.syncclip.feature.history.impl.domain.repository.HistoryRepository
 import io.github.slavikjunior.syncclip.feature.history.impl.presentation.ui.expiryMinutesLeft
@@ -222,10 +223,23 @@ private class MutableHistoryRepository(
     val favoriteCalls: MutableList<Pair<String, Boolean>> = mutableListOf()
     private val state = MutableStateFlow(rows)
 
-    override fun observePage(query: String, limit: Int, offset: Int): Flow<List<HistoryEntry>> =
-        state
+    override fun observePage(
+        query: String,
+        categoryId: String?,
+        limit: Int,
+        offset: Int,
+    ): Flow<List<HistoryEntry>> = state
 
     override suspend fun count(query: String): Int = state.value.size
+
+    override suspend fun countInCategory(categoryId: String): Int = state.value.size
+
+    override fun observeCategories(): Flow<List<HistoryCategory>> = flowOf(emptyList())
+
+    override fun observeCategoryIds(eventId: String): Flow<List<String>> = flowOf(emptyList())
+
+    override suspend fun setCategory(eventId: String, categoryId: String, assigned: Boolean) =
+        Unit
 
     override suspend fun findById(id: String): HistoryEntry? =
         state.value.firstOrNull { it.id == id }

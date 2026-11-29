@@ -57,4 +57,5 @@
     <string name="history_detail_title">Подробности записи</string>
     <string name="history_detail_empty">Запись не найдена</string>
     <string name="history_back">Назад</string>
+    <string name="history_categories">Категории</string>
 </resources>

@@ -22,4 +22,6 @@
     <string name="lock_hint">Подтвердите личность, чтобы увидеть историю буфера</string>
     <string name="lock_unlock">Разблокировать</string>
     <string name="lock_failed">Не удалось подтвердить личность. Попробуйте ещё раз</string>
+    <!-- Phase 3: Power User -->
+    <string name="session_expired">Сессия истекла. Войдите снова.</string>
 </resources>

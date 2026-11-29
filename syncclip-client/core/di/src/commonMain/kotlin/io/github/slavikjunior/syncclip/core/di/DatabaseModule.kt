@@ -1,7 +1,9 @@
 package io.github.slavikjunior.syncclip.core.di
 
 import io.github.slavikjunior.syncclip.core.database.AppDatabase
+import io.github.slavikjunior.syncclip.core.database.CategoryDao
 import io.github.slavikjunior.syncclip.core.database.ClipboardEventDao
+import io.github.slavikjunior.syncclip.core.database.ClipboardInsightsDao
 import io.github.slavikjunior.syncclip.core.database.PendingDeviceUpdateDao
 import io.github.slavikjunior.syncclip.core.database.clipboardDatabaseFactory
 import org.koin.core.module.Module
@@ -20,4 +22,6 @@ public fun databaseModule(platformContext: Any? = null): Module = module {
     }
     single<ClipboardEventDao> { get<AppDatabase>().clipboardEventDao() }
     single<PendingDeviceUpdateDao> { get<AppDatabase>().pendingDeviceUpdateDao() }
+    single<CategoryDao> { get<AppDatabase>().categoryDao() }
+    single<ClipboardInsightsDao> { get<AppDatabase>().insightsDao() }
 }

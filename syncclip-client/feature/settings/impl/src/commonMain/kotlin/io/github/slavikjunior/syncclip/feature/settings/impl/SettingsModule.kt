@@ -6,7 +6,16 @@ import io.github.slavikjunior.syncclip.core.database.PendingDeviceUpdateDao
 import io.github.slavikjunior.syncclip.core.datastore.AutoStart
 import io.github.slavikjunior.syncclip.core.datastore.ClipboardSettingsStore
 import io.github.slavikjunior.syncclip.feature.settings.impl.data.archive.DocumentHistoryArchiveService
+import io.github.slavikjunior.syncclip.feature.settings.impl.data.remote.GuestApi
+import io.github.slavikjunior.syncclip.feature.settings.impl.data.remote.KtorGuestApi
+import io.github.slavikjunior.syncclip.feature.settings.impl.data.repository.RoomCategoryRepository
+import io.github.slavikjunior.syncclip.feature.settings.impl.data.repository.RoomGuestInviteRepository
+import io.github.slavikjunior.syncclip.feature.settings.impl.data.repository.RoomHistoryInsightsRepository
+import io.github.slavikjunior.syncclip.feature.settings.impl.domain.repository.CategoryRepository
+import io.github.slavikjunior.syncclip.feature.settings.impl.domain.repository.GuestInviteRepository
+import io.github.slavikjunior.syncclip.feature.settings.impl.domain.repository.HistoryInsightsRepository
 import io.github.slavikjunior.syncclip.feature.settings.impl.domain.repository.HistoryArchiveService
+import io.github.slavikjunior.syncclip.feature.settings.impl.presentation.state.StatisticsViewModel
 import io.github.slavikjunior.syncclip.feature.settings.impl.data.cache.DeviceCache
 import io.github.slavikjunior.syncclip.feature.settings.impl.data.remote.DeviceApi
 import io.github.slavikjunior.syncclip.feature.settings.impl.data.remote.KtorDeviceApi
@@ -40,7 +49,11 @@ val settingsModule = module {
     single { DeviceCache(get(named(DEVICE_DIRECTORY_CACHE))) }
     single<DeviceRepository> { OfflineDeviceRepository(get(), get<PendingDeviceUpdateDao>(), get()) }
     single<DeviceDirectory> { RepositoryDeviceDirectory(get(), get()) }
-    single { ValidateDeviceNameUseCase() }
+    single<ValidateDeviceNameUseCase> { ValidateDeviceNameUseCase() }
+    single<CategoryRepository> { RoomCategoryRepository(get()) }
+    single<HistoryInsightsRepository> { RoomHistoryInsightsRepository(get(), getOrNull()) }
+    single<GuestApi> { KtorGuestApi(get()) }
+    single<GuestInviteRepository> { RoomGuestInviteRepository(get()) }
     // ViewModel и его зависимости собирает контейнер (INV-08, INV-22).
     factory {
         DeviceManagementViewModel(
@@ -54,6 +67,10 @@ val settingsModule = module {
             biometrics = getOrNull(),
             documents = getOrNull(),
             archive = getOrNull(),
+            // Phase 3: категории (US-023) и гостевой доступ (US-025).
+            categories = getOrNull(),
+            guestInvites = getOrNull(),
         )
     }
+    factory { StatisticsViewModel(repository = get()) }
 }

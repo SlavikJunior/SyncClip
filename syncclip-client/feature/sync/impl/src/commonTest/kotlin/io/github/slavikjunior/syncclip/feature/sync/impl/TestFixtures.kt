@@ -147,6 +147,16 @@ internal class FakeClipboardSettingsStore(
     fun update(settings: ClipboardSettings) {
         values.value = settings
     }
+
+    override suspend fun setPauseUntil(untilMillis: Long) {
+        checkWrites()
+        values.update { it.copy(pauseUntilMillis = untilMillis) }
+    }
+
+    override suspend fun clearPause() {
+        checkWrites()
+        values.update { it.copy(pauseUntilMillis = null) }
+    }
 }
 
 /** История в памяти: проверяет, что именно записал конвейер. */
@@ -187,6 +197,15 @@ internal class FakeClipboardEventDao : ClipboardEventDao {
         limit: Int,
         offset: Int,
     ): Flow<List<ClipboardEventEntity>> = flowOf(page(query, limit, offset))
+
+    /** Категорий в заглушке нет (US-023) — пустая страница. */
+    override fun observeCategoryPage(
+        categoryId: String,
+        limit: Int,
+        offset: Int,
+    ): Flow<List<ClipboardEventEntity>> = flowOf(emptyList())
+
+    override suspend fun countInCategory(categoryId: String): Int = 0
 
     override suspend fun count(query: String): Int = filtered(query).size
 
@@ -528,6 +547,15 @@ internal class FakeAppSettingsStore(
 
     override suspend fun setBiometricLock(enabled: Boolean, timeoutMinutes: Int): Boolean {
         update { it.copy(security = SecuritySettings(enabled, timeoutMinutes)) }
+        return true
+    }
+
+    override suspend fun setPrivacyMode(enabled: Boolean) {
+        update { it.copy(privacyMode = enabled) }
+    }
+
+    override suspend fun setSessionTimeoutMinutes(minutes: Int): Boolean {
+        update { it.copy(sessionTimeoutMinutes = minutes) }
         return true
     }
 }

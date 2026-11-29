@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import io.github.slavikjunior.syncclip.core.clipboard.ClipboardGateway
 import io.github.slavikjunior.syncclip.core.clipboard.TargetedClipboardSender
 import io.github.slavikjunior.syncclip.core.clipboard.TargetedSendResult
+import io.github.slavikjunior.syncclip.core.datastore.AppSettings
+import io.github.slavikjunior.syncclip.core.datastore.AppSettingsStore
 import io.github.slavikjunior.syncclip.core.datastore.ClipboardSettings
 import io.github.slavikjunior.syncclip.core.datastore.ClipboardSettingsStore
 import io.github.slavikjunior.syncclip.core.platform.ignoreFailure
@@ -46,6 +48,7 @@ internal class HistoryViewModel(
     private val settings: ClipboardSettingsStore? = null,
     private val gateway: ClipboardGateway? = null,
     private val sender: TargetedClipboardSender? = null,
+    private val appSettings: AppSettingsStore? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(HistoryUiState(isLoading = true))
@@ -56,6 +59,7 @@ internal class HistoryViewModel(
 
     private val _query = MutableStateFlow("")
     private val _filter = MutableStateFlow(HistoryFilter.ALL)
+    private val _categoryId = MutableStateFlow<String?>(null)
 
     /**
      * Сколько строк БД уже прочитано. Пагинация идёт по строкам, а не по
@@ -75,38 +79,66 @@ internal class HistoryViewModel(
                 .debounce(SEARCH_DEBOUNCE_MS)
                 .distinctUntilChanged()
                 .combine(_filter) { query, filter -> query to filter }
-                .flatMapLatest { (query, filter) ->
-                    repository.observePage(query, PAGE_SIZE, 0)
+                .combine(_categoryId) { (query, filter), categoryId ->
+                    Triple(query, filter, categoryId)
+                }
+                .distinctUntilChanged()
+                .flatMapLatest { (query, filter, categoryId) ->
+                    repository.observePage(query, categoryId, PAGE_SIZE, 0)
                         // Сбой чтения (повреждённая БД, нет места) не должен
                         // ни ронять коллектор, ни оставлять скелет на экране.
                         .catch { emit(emptyList()) }
-                        .map { page -> Triple(query, filter, page) }
+                        .map { page -> PageResult(query, filter, categoryId, page) }
                 }
-                .collect { (query, filter, page) ->
+                .collect { result ->
                     val devices = loadDevices()
-                    val entries = page
+                    val entries = result.page
                         .map { entry -> entry.toUi(devices[entry.sourceDeviceId]) }
-                        .filter { entry -> filter.matches(entry) }
+                        .filter { entry -> result.filter.matches(entry) }
                     // Запрос выполняется до update: `update` перезапускает лямбду
                     // при конкурентной записи, и suspend-вызов внутри неё
                     // выполнялся бы несколько раз. Сбой подсчёта не критичен:
                     // показываем 0 вместо падения экрана.
-                    val totalCount = runCatching { repository.count(query) }.getOrDefault(0)
+                    val totalCount = runCatching {
+                        if (result.categoryId == null) {
+                            repository.count(result.query)
+                        } else {
+                            repository.countInCategory(result.categoryId)
+                        }
+                    }.getOrDefault(0)
                     // Первая страница всегда читается с offset = 0: следующая
                     // начинается ровно за ней.
-                    consumedRows = page.size
-                    hasMoreRows = page.size == PAGE_SIZE
+                    consumedRows = result.page.size
+                    hasMoreRows = result.page.size == PAGE_SIZE
                     val more = hasMoreRows && consumedRows < totalCount
                     _state.update { current ->
                         current.copy(
-                            query = query,
-                            filter = filter,
+                            query = result.query,
+                            filter = result.filter,
                             entries = entries,
                             totalCount = totalCount,
                             hasMore = more,
                             isLoading = false,
                         )
                     }
+                }
+        }
+
+        // US-023: категории и US-027: режим конфиденциальности живут в
+        // настройках; сбой чтения не должен ломать историю.
+        viewModelScope.launch {
+            repository.observeCategories()
+                .catch { emit(emptyList()) }
+                .collect { categories ->
+                    _state.update { it.copy(categories = categories) }
+                }
+        }
+        viewModelScope.launch {
+            val store = appSettings ?: return@launch
+            store.state
+                .catch { emit(AppSettings()) }
+                .collect { settings ->
+                    _state.update { it.copy(privacyMode = settings.privacyMode) }
                 }
         }
     }
@@ -139,6 +171,7 @@ internal class HistoryViewModel(
             HistoryIntent.Load -> onLoad()
             is HistoryIntent.QueryChanged -> onQueryChanged(intent.query)
             is HistoryIntent.SetFilter -> onFilterChanged(intent.filter)
+            is HistoryIntent.SetCategory -> onCategoryChanged(intent.categoryId)
             HistoryIntent.ClearQuery -> onQueryChanged("")
             HistoryIntent.LoadNextPage -> onLoadNextPage()
             is HistoryIntent.Select -> onSelect(intent.id, intent.navigate)
@@ -189,6 +222,15 @@ internal class HistoryViewModel(
         _filter.update { filter }
     }
 
+    private fun onCategoryChanged(categoryId: String?) {
+        consumedRows = 0
+        hasMoreRows = true
+        _state.update {
+            it.copy(selectedCategoryId = categoryId, isLoading = true, hasMore = false)
+        }
+        _categoryId.update { categoryId }
+    }
+
     private fun onLoadNextPage() {
         viewModelScope.launch {
             val current = _state.value
@@ -202,7 +244,12 @@ internal class HistoryViewModel(
             // состоянии «грузится»: иначе кнопка «загрузить ещё» мертва до
             // перезапуска, а исключение уходит в viewModelScope.
             val next = runCatching {
-                repository.observePage(current.query, PAGE_SIZE, offset).first()
+                repository.observePage(
+                    current.query,
+                    current.selectedCategoryId,
+                    PAGE_SIZE,
+                    offset,
+                ).first()
             }.getOrNull()
             if (next == null) {
                 _state.update { it.copy(isLoadingMore = false) }
@@ -398,3 +445,11 @@ internal class HistoryViewModel(
         const val PAGE_SIZE = 50
     }
 }
+
+/** Снимок первой страницы вместе с фильтрами, которые его запросили. */
+private data class PageResult(
+    val query: String,
+    val filter: HistoryFilter,
+    val categoryId: String?,
+    val page: List<HistoryEntry>,
+)

@@ -213,6 +213,15 @@ private class FakeAppSettingsStore : AppSettingsStore {
         )
         return true
     }
+
+    override suspend fun setPrivacyMode(enabled: Boolean) {
+        values.value = values.value.copy(privacyMode = enabled)
+    }
+
+    override suspend fun setSessionTimeoutMinutes(minutes: Int): Boolean {
+        values.value = values.value.copy(sessionTimeoutMinutes = minutes)
+        return true
+    }
 }
 
 private class FakeBiometricAuthenticator(private val available: Boolean) : BiometricAuthenticator {

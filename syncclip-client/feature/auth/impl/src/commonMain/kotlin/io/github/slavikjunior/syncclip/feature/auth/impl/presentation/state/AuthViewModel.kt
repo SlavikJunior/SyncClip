@@ -50,6 +50,35 @@ internal class AuthViewModel(
             }
 
             AuthIntent.Submit -> submit()
+
+            is AuthIntent.GuestCodeChanged -> currentState.update {
+                it.copy(guestCode = intent.value, failure = null)
+            }
+
+            AuthIntent.JoinAsGuest -> joinAsGuest()
+        }
+    }
+
+    private fun joinAsGuest() {
+        val snapshot = currentState.value
+        if (!snapshot.canJoinAsGuest) return
+        currentState.update { it.copy(isJoiningGuest = true, failure = null) }
+        viewModelScope.launch {
+            val result = runCatching { repository.joinAsGuest(snapshot.guestCode) }
+                .getOrElse { AuthResult.Failure(AuthFailureReason.UNKNOWN) }
+            when (result) {
+                AuthResult.Success -> {
+                    currentState.update { it.copy(isJoiningGuest = false, guestCode = "") }
+                    effects.send(AuthEffect.Authenticated)
+                }
+
+                is AuthResult.Failure -> {
+                    currentState.update {
+                        it.copy(isJoiningGuest = false, failure = result.reason)
+                    }
+                    effects.send(AuthEffect.ShowMessage(result.reason))
+                }
+            }
         }
     }
 

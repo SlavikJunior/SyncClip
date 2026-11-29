@@ -8,6 +8,9 @@ internal sealed interface HistoryIntent {
 
     data class SetFilter(val filter: HistoryFilter) : HistoryIntent
 
+    /** US-023: фильтр по категории; `null` — сбросить. */
+    data class SetCategory(val categoryId: String?) : HistoryIntent
+
     data object ClearQuery : HistoryIntent
 
     data object LoadNextPage : HistoryIntent

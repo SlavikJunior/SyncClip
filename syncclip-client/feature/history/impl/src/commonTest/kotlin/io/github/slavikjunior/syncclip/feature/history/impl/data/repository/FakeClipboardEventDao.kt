@@ -4,6 +4,7 @@ import io.github.slavikjunior.syncclip.core.database.ClipboardEventDao
 import io.github.slavikjunior.syncclip.core.database.ClipboardEventEntity
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
 /**
@@ -35,6 +36,15 @@ internal class FakeClipboardEventDao(
             .drop(offset)
             .take(limit)
     }
+
+    /** Категорий в заглушке нет: фильтр по категории отдаёт пустую страницу. */
+    override fun observeCategoryPage(
+        categoryId: String,
+        limit: Int,
+        offset: Int,
+    ): Flow<List<ClipboardEventEntity>> = flowOf(emptyList())
+
+    override suspend fun countInCategory(categoryId: String): Int = 0
 
     override suspend fun count(query: String): Int = events.value.count {
         query.isEmpty() || it.text.contains(query, ignoreCase = true)

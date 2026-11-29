@@ -2,6 +2,7 @@ package io.github.slavikjunior.syncclip.feature.history.impl.data.repository
 
 import io.github.slavikjunior.syncclip.core.cache.KacheWrapper
 import io.github.slavikjunior.syncclip.core.database.ClipboardEventEntity
+import io.github.slavikjunior.syncclip.core.database.PresetCategories
 import io.github.slavikjunior.syncclip.feature.history.impl.data.cache.HistoryPageCache
 import io.github.slavikjunior.syncclip.feature.history.impl.domain.model.HistoryEntry
 import kotlinx.coroutines.flow.first
@@ -22,8 +23,10 @@ internal class RoomHistoryRepositoryTest {
             entity(id = "2", text = "second"),
         ),
     )
+    private val categoryDao = FakeCategoryDao()
     private val repository = RoomHistoryRepository(
         dao = dao,
+        categories = categoryDao,
         pageCache = HistoryPageCache(
             KacheWrapper<String, List<HistoryEntry>>(
                 maxSize = 2,
@@ -39,6 +42,34 @@ internal class RoomHistoryRepositoryTest {
 
         assertEquals(listOf("1", "2"), page.map { it.id })
         assertEquals(page, repository.cachedFirstPage(limit = 50))
+    }
+
+    @Test
+    fun `preset categories are seeded on first read`() = runTest {
+        val categories = repository.observeCategories().first()
+
+        assertEquals(
+            listOf("Code", "Passwords", "Personal", "Work"),
+            categories.map { it.name },
+        )
+    }
+
+    @Test
+    fun `assigning and removing a category is persisted through the dao`() = runTest {
+        val work = PresetCategories.WORK_ID
+        repository.setCategory("1", work, assigned = true)
+        assertEquals(listOf(work), repository.observeCategoryIds("1").first())
+
+        repository.setCategory("1", work, assigned = false)
+        assertEquals(emptyList(), repository.observeCategoryIds("1").first())
+    }
+
+    @Test
+    fun `deleting an entry clears its category assignments`() = runTest {
+        repository.setCategory("1", PresetCategories.WORK_ID, assigned = true)
+        repository.delete("1")
+
+        assertEquals(emptyList(), repository.observeCategoryIds("1").first())
     }
 
     @Test

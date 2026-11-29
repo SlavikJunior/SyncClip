@@ -31,7 +31,7 @@ val historyModule = module {
         KacheWrapper(maxSize = HISTORY_PAGE_CACHE_SIZE, defaultTtl = HISTORY_PAGE_TTL)
     }
     single { HistoryPageCache(get(named(HISTORY_PAGE_CACHE))) }
-    single<HistoryRepository> { RoomHistoryRepository(get<ClipboardEventDao>(), get()) }
+    single<HistoryRepository> { RoomHistoryRepository(get<ClipboardEventDao>(), get(), get()) }
     factory {
         HistoryViewModel(
             repository = get(),
@@ -41,6 +41,8 @@ val historyModule = module {
             // контракты core, а не через реализацию другой фичи (INV-01).
             gateway = getOrNull(),
             sender = getOrNull(),
+            // US-027: режим конфиденциальности — из общих настроек интерфейса.
+            appSettings = getOrNull(),
         )
     }
     // eventId приходит параметром Koin: экран деталей открывается для конкретной записи.

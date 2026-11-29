@@ -27,6 +27,25 @@ interface ClipboardEventDao {
     )
     suspend fun count(query: String): Int
 
+    /** US-023: страница истории с фильтром по категории. */
+    @Query(
+        "SELECT * FROM clipboard_events WHERE id IN " +
+            "(SELECT eventId FROM event_categories WHERE categoryId = :categoryId) " +
+            "ORDER BY isPinned DESC, timestampMillis DESC LIMIT :limit OFFSET :offset",
+    )
+    fun observeCategoryPage(
+        categoryId: String,
+        limit: Int,
+        offset: Int,
+    ): Flow<List<ClipboardEventEntity>>
+
+    /** US-023: сколько записей в категории. */
+    @Query(
+        "SELECT COUNT(*) FROM clipboard_events WHERE id IN " +
+            "(SELECT eventId FROM event_categories WHERE categoryId = :categoryId)",
+    )
+    suspend fun countInCategory(categoryId: String): Int
+
     /** Последние [limit] записей для экспорта (US-018): без Flow, один снимок. */
     @Query("SELECT * FROM clipboard_events ORDER BY timestampMillis DESC LIMIT :limit")
     suspend fun newestRows(limit: Int): List<ClipboardEventEntity>
