@@ -7,6 +7,7 @@ import io.github.slavikjunior.syncclip.feature.auth.api.navigation.AuthRoute
 import io.github.slavikjunior.syncclip.feature.history.api.navigation.HistoryDetailRoute
 import io.github.slavikjunior.syncclip.feature.history.api.navigation.HistoryRoute
 import io.github.slavikjunior.syncclip.feature.settings.api.navigation.SettingsRoute
+import io.github.slavikjunior.syncclip.feature.settings.api.navigation.StatisticsRoute
 import io.github.slavikjunior.syncclip.feature.sync.api.navigation.SyncStatusRoute
 import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.modules.polymorphic
@@ -19,8 +20,6 @@ import kotlinx.serialization.modules.subclass
  * десериализацию `NavKey`, а открытый полиморфизм требует явной регистрации
  * подтипов. Новый маршрут обязан появиться здесь: незарегистрированный ключ
  * переживёт поворот экрана, но упадёт при восстановлении стека.
- *
- * `DeviceManagementRoute` не регистрируется: экрана для него ещё нет.
  */
 internal val AppNavSavedState: SavedStateConfiguration = SavedStateConfiguration {
     serializersModule = SerializersModule {
@@ -29,6 +28,7 @@ internal val AppNavSavedState: SavedStateConfiguration = SavedStateConfiguration
             subclass(HistoryDetailRoute::class, HistoryDetailRoute.serializer())
             subclass(SyncStatusRoute::class, SyncStatusRoute.serializer())
             subclass(SettingsRoute::class, SettingsRoute.serializer())
+            subclass(StatisticsRoute::class, StatisticsRoute.serializer())
             subclass(AuthRoute::class, AuthRoute.serializer())
         }
     }
@@ -45,7 +45,7 @@ internal fun AppSection.rootRoute(): NavKey = when (this) {
 internal fun sectionOf(key: NavKey): AppSection = when (key) {
     is HistoryRoute, is HistoryDetailRoute -> AppSection.HISTORY
     is SyncStatusRoute -> AppSection.SYNC
-    is SettingsRoute -> AppSection.SETTINGS
+    is SettingsRoute, is StatisticsRoute -> AppSection.SETTINGS
     // Стек раздела содержит только его маршруты: иначе это ошибка сборки навигации,
     // а не повод молча показать другой экран (F6 аудита 2026-11-28).
     else -> error("Маршрут $key не принадлежит ни одному разделу")

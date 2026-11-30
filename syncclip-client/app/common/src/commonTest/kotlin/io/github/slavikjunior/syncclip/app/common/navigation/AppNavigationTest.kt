@@ -7,6 +7,7 @@ import io.github.slavikjunior.syncclip.feature.auth.api.navigation.AuthRoute
 import io.github.slavikjunior.syncclip.feature.history.api.navigation.HistoryDetailRoute
 import io.github.slavikjunior.syncclip.feature.history.api.navigation.HistoryRoute
 import io.github.slavikjunior.syncclip.feature.settings.api.navigation.SettingsRoute
+import io.github.slavikjunior.syncclip.feature.settings.api.navigation.StatisticsRoute
 import io.github.slavikjunior.syncclip.feature.sync.api.navigation.SyncStatusRoute
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -25,6 +26,12 @@ class AppNavigationTest {
     @Test
     fun `history detail belongs to history section`() {
         assertEquals(AppSection.HISTORY, sectionOf(HistoryDetailRoute("event-1")))
+    }
+
+    @Test
+    fun `statistics belongs to settings section`() {
+        assertEquals(AppSection.SETTINGS, sectionOf(StatisticsRoute()))
+        assertEquals(AppSection.SETTINGS, sectionOf(StatisticsRoute(openDuplicates = true)))
     }
 
     @Test
@@ -84,6 +91,8 @@ class AppNavigationTest {
             HistoryDetailRoute("event-1"),
             SyncStatusRoute,
             SettingsRoute,
+            StatisticsRoute(),
+            StatisticsRoute(openDuplicates = true),
             AuthRoute,
         )
 
