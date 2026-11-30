@@ -360,8 +360,8 @@ cd app/iosApp && xcodegen generate && open iosApp.xcodeproj
 
 # Desktop: вход по email/паролю через сервер (Firebase на JVM недоступен),
 # трей, автозапуск, Ctrl/Cmd+Shift+V.
-# Адрес сервера по умолчанию http://localhost:8080; переопределяется
-# SYNCCLIP_API_BASE_URL (например, второй инстанс на :8081).
+# Адрес сервера по умолчанию https://51-38-100-102.sslip.io; локальный
+# сервер задаётся через SYNCCLIP_API_BASE_URL=http://localhost:8080.
 ./gradlew :app:desktopApp:run
 ./gradlew :app:desktopApp:createDistributable  # упакованное приложение
 ```
