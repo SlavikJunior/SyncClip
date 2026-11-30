@@ -48,9 +48,17 @@ class ProjectLayoutTest {
     }
 
     @Test
-    fun `store classes reside in impl packages`() {
-        val stores = productionScope.classes().withNameEndingWith("Store")
-        Coverage.report("ProjectLayoutTest.storePackages", "классы *Store", stores.size)
-        stores.assertTrue { declaration -> declaration.resideInPackage("..impl..") }
+    fun `store declarations stay out of presentation and domain`() {
+        // Канон проверяет классы-держатели состояния `*Store` в `impl`. В этом
+        // проекте `*Store` — интерфейсы защищённого хранилища (DataStore,
+        // Keychain, архив), они живут в `core` и feature-модулях вне слоёв
+        // presentation/domain. Правило проверяет именно это: хранилище не
+        // должно протекать в UI или в чистый домен.
+        val stores = productionScope.classesAndInterfaces().withNameEndingWith("Store")
+        Coverage.report("ProjectLayoutTest.storePackages", "объявления *Store", stores.size)
+        stores.assertTrue { declaration ->
+            declaration.resideOutsidePackage("..presentation..") &&
+                declaration.resideOutsidePackage("..domain..")
+        }
     }
 }
