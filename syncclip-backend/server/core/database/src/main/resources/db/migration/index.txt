@@ -3,3 +3,4 @@ V2__hardening_indexes.sql
 V3__device_sync_state.sql
 V4__device_scoped_ids.sql
 V5__firebase_auth.sql
+V6__password_algo_default.sql
