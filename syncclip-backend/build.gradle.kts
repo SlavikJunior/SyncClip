@@ -25,7 +25,14 @@ val jacocoAggregatedReport = tasks.register<JacocoReport>("jacocoAggregatedRepor
 
 tasks.register<org.gradle.testing.jacoco.tasks.JacocoCoverageVerification>("jacocoCoverageVerification") {
     group = "verification"
-    description = "NFR-10: покрытие сервера ≥ 75% строк."
+    description = "NFR-10: покрытие сервера ≥ 75% строк (только с TEST_DB_URL)."
+    // Без PostgreSQL интеграционные тесты скипаются, и покрытие падает до
+    // уровня unit-тестов — проверять по нему порог 75% бессмысленно. CI задаёт
+    // TEST_DB_URL, поэтому там гейт работает; локальный `make check` без БД
+    // остаётся зелёным (см. Makefile check-integration).
+    onlyIf("TEST_DB_URL is set") {
+        providers.environmentVariable("TEST_DB_URL").isPresent
+    }
     dependsOn(jacocoAggregatedReport)
     dependsOn(subprojects.map { it.tasks.matching { task -> task.name == "classes" } })
     executionData.setFrom(files(subprojects.map { "${it.projectDir}/build/jacoco/test.exec" }))

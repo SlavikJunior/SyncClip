@@ -6,7 +6,8 @@ Koin. JVM-only, независимая Gradle-сборка (профиль `kmp-
 
 Реализация по дизайну [`docs/backend/BACKEND_DESIGN.md`](../../docs/backend/BACKEND_DESIGN.md):
 REST из `docs/API_SPEC.yaml`, WebSocket из `docs/WEBSOCKET_PROTOCOL.md`, схема БД —
-канонический `docs/backend/DB_SCHEMA.sql` (копия в `server/core/database/src/main/resources/db/migration/V1__init.sql`).
+канонический `docs/backend/DB_SCHEMA.sql` (сводка миграций
+`server/core/database/src/main/resources/db/migration/V1…V6`).
 
 ## Модули
 
@@ -14,7 +15,8 @@ REST из `docs/API_SPEC.yaml`, WebSocket из `docs/WEBSOCKET_PROTOCOL.md`, с�
 :server:contracts            DTO, ErrorCode, WS-сообщения, порты, валидаторы (только kotlinx.serialization)
 :server:core:config          AppConfig, env-загрузчик, fail-fast проверки
 :server:core:security        PBKDF2-хешер, JWT, lockout-политика, token bucket
-:server:core:database        Hikari + Exposed, мигратор V1, репозитории (top-level tx-функции)
+:server:core:database        Hikari + Exposed, мигратор V1…V6, репозитории (top-level tx-функции)
+:server:core:auth            DeviceAuthenticator: сверка JWT-claims с devices.token_version
 :server:core:push            PushSender (noop / FCM HTTP v1), PushNotifier
 :server:feature:auth         register/login/refresh/logout, canary+attempt, guest invite/exchange
 :server:feature:devices      список/переименование/удаление + broadcast DEVICE_UPDATED/REMOVED
@@ -90,7 +92,7 @@ relay/auth/push и latency-relay. Без токена — `401`.
 
 Лимиты WS — на устройство, а не на соединение: `WS_MAX_CONNECTIONS_PER_DEVICE`
 (по умолчанию 3), `WS_MAX_CONNECTIONS_PER_USER` (8), `WS_MAX_INITIAL_PENDING_BYTES`
-(4 MiB, остаток клиент добирает через `GET /sync/pending`).
+(4 MiB; остаток клиент получает при следующем переподключении — REST `GET /sync/pending` им не вызывается).
 
 
 ## Тесты
@@ -120,7 +122,8 @@ PostgreSQL service): шаг падает, если появились skipped-т
 
 
 Без `TEST_DB_URL` интеграционные тесты пропускаются (JUnit assumption), unit-тесты
-выполняются всегда.
+выполняются всегда; гейт покрытия 75% (`jacocoCoverageVerification`) в этом режиме
+тоже пропускается — по unit-тестам он недостижим и ничего не доказывает.
 
 E2E против запущенного сервера: `scripts/e2e_smoke.py` (нужен `websockets`).
 

@@ -6,7 +6,8 @@
 #
 #   make check          — клиент + сервер
 #   make check-client   — компиляция и тесты клиента
-#   make check-backend  — компиляция и тесты сервера (интеграционные — с TEST_DB_URL)
+#   make check-backend  — компиляция и тесты сервера (интеграционные и гейт
+#                         покрытия 75% — только с TEST_DB_URL)
 #   make check-graph    — граф зависимостей модулей клиента (INV-01…03, INV-24)
 #   make check-arch     — Konsist: слои, соглашения, покрытие проверок
 #   make check-visual   — Roborazzi: сравнение с baseline
