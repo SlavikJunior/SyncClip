@@ -31,6 +31,12 @@ java {
 
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
+    // TEST_DB_URL переключает интеграционные тесты (JUnit assumption). Без
+    // объявления входом Gradle считает test up-to-date при смене окружения:
+    // прогон без БД оставляет skipped-результаты, и следующий прогон с БД
+    // молча их переиспользует, ломая гейт покрытия. Значения (особенно пароль)
+    // в input не попадают — только факт наличия БД.
+    inputs.property("testDbConfigured", providers.environmentVariable("TEST_DB_URL").isPresent)
     testLogging {
         events("failed")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL

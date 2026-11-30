@@ -25,6 +25,9 @@ kotlin {
 
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
+    // См. syncclip.jvm-library: смена TEST_DB_URL должна перезапускать тесты,
+    // иначе skipped-результаты без БД переиспользуются и ломают coverage gate.
+    inputs.property("testDbConfigured", providers.environmentVariable("TEST_DB_URL").isPresent)
     testLogging {
         events("failed")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
