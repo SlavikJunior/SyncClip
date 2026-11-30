@@ -7,6 +7,7 @@ import io.github.slavikjunior.syncclip.app.common.di.appModules
 import io.github.slavikjunior.syncclip.core.platform.IncomingClipNotifier
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.context.startKoin
+import org.koin.core.qualifier.named
 import org.koin.dsl.module
 
 /**
@@ -25,6 +26,12 @@ class SyncClipApplication : Application() {
             androidContext(this@SyncClipApplication)
             modules(
                 appModules(platformContext = this@SyncClipApplication) + module {
+                    // Ручной стенд на реальном устройстве: адрес приходит из
+                    // -Psyncclip.apiBaseUrl. Без флага binding нет — networkModule
+                    // возьмёт платформенный дефолт (10.0.2.2:8080).
+                    if (BuildConfig.API_BASE_URL.isNotBlank()) {
+                        single<String>(named("apiBaseUrl")) { BuildConfig.API_BASE_URL }
+                    }
                     // US-009: уведомление о входящей копии показывает платформа.
                     single<IncomingClipNotifier> {
                         AndroidIncomingClipNotifier(get(), get())

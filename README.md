@@ -263,7 +263,7 @@ syncclip-client/
 ```
 syncclip-backend/
 ├── server/contracts            # DTO, ErrorCode, WS-сообщения, порты
-├── server/core/{config,security,database,push}
+├── server/core/{config,security,database,auth,push}
 ├── server/feature/{auth,devices,sync,notifications}
 └── server/app                  # Main, Ktor-плагины, Koin, health, метрики, jobs
 ```
@@ -350,6 +350,10 @@ cd syncclip-client
 # Android
 ./gradlew :app:androidApp:assembleDebug
 ./gradlew :app:androidApp:installDebug
+
+# Адрес сервера на реальном устройстве (эмулятор видит хост как 10.0.2.2
+# автоматически). Значение — на этапе сборки, после смены нужен rebuild:
+./gradlew :app:androidApp:installDebug -Psyncclip.apiBaseUrl=http://192.168.1.10:8080
 
 # iOS (через Xcode, проект генерируется XcodeGen)
 cd app/iosApp && xcodegen generate && open iosApp.xcodeproj

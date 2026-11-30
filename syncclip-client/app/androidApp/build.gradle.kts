@@ -5,6 +5,16 @@ plugins {
     alias(libs.plugins.google.services)
 }
 
+/**
+ * Адрес сервера для реального устройства: эмулятор видит хост как `10.0.2.2`,
+ * а телефон так до Mac не достучится. Пустое значение оставляет дефолт
+ * `ApiEndpoint.android.kt` — поведение без флага не меняется.
+ */
+val apiBaseUrl: String = providers.gradleProperty("syncclip.apiBaseUrl")
+    .orNull
+    ?.trim()
+    .orEmpty()
+
 android {
     namespace = "io.github.slavikjunior.syncclip.app.android"
 
@@ -12,6 +22,17 @@ android {
         applicationId = "io.github.slavikjunior.syncclip"
         versionCode = 1
         versionName = "0.1.0"
+        // Строка в BuildConfig, а не ресурс: значение нужно composition root
+        // (Koin) и не должно попадать в UI/локализацию.
+        buildConfigField(
+            "String",
+            "API_BASE_URL",
+            "\"${apiBaseUrl.replace("\\", "\\\\").replace("\"", "\\\"")}\"",
+        )
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 }
 
