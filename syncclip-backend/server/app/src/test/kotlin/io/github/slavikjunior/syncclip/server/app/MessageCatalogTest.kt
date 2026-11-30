@@ -2,6 +2,7 @@ package io.github.slavikjunior.syncclip.server.app
 
 import io.github.slavikjunior.syncclip.server.app.i18n.MessageCatalog
 import io.github.slavikjunior.syncclip.server.contracts.error.ErrorCode
+import io.github.slavikjunior.syncclip.server.contracts.error.WsErrorCode
 import java.util.Locale
 import java.util.ResourceBundle
 import kotlin.test.Test
@@ -9,7 +10,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class MessageCatalogTest {
-
     private val catalog = MessageCatalog()
 
     @Test
@@ -26,6 +26,18 @@ class MessageCatalogTest {
         ErrorCode.entries.forEach { code ->
             assertTrue(en.containsKey(code.restCode), "en: ${code.restCode}")
             assertTrue(ru.containsKey(code.restCode), "ru: ${code.restCode}")
+        }
+    }
+
+    @Test
+    fun `every ws error code has a localized message`() {
+        val en = ResourceBundle.getBundle("i18n.messages", Locale.ENGLISH)
+        val ru = ResourceBundle.getBundle("i18n.messages", Locale("ru"))
+        WsErrorCode.entries.forEach { code ->
+            val key = "ws_${code.name.lowercase()}"
+            assertTrue(en.containsKey(key), "en: $key")
+            assertTrue(ru.containsKey(key), "ru: $key")
+            assertTrue(catalog.message(key, "ru") != catalog.message(key, "en"), "ru/en: $key")
         }
     }
 

@@ -1,6 +1,7 @@
 package io.github.slavikjunior.syncclip.server.app.wiring
 
 import io.github.slavikjunior.syncclip.server.app.health.healthRoutes
+import io.github.slavikjunior.syncclip.server.app.i18n.MessageCatalog
 import io.github.slavikjunior.syncclip.server.app.metrics.MetricsRegistry
 import io.github.slavikjunior.syncclip.server.app.metrics.metricsRoutes
 import io.github.slavikjunior.syncclip.server.contracts.metrics.MetricsSink
@@ -61,6 +62,7 @@ fun Application.configureRouting() {
     val metricsSink: MetricsSink = get()
     val fcmRegistrationService = get<FcmRegistrationService>()
     val unreadFeedService = get<UnreadFeedService>()
+    val messageCatalog = get<MessageCatalog>()
 
     routing {
         healthRoutes(databaseFactory)
@@ -69,9 +71,10 @@ fun Application.configureRouting() {
                 metrics = metrics,
                 sessions = sessionRegistry,
                 queue = offlineQueueService,
-                token = requireNotNull(config.observability.metricsToken) {
-                    "METRICS_TOKEN is required when METRICS_ENABLED=true"
-                },
+                token =
+                    requireNotNull(config.observability.metricsToken) {
+                        "METRICS_TOKEN is required when METRICS_ENABLED=true"
+                    },
             )
         }
 
@@ -103,6 +106,14 @@ fun Application.configureRouting() {
             json = json,
             wsConfig = config.ws,
             metrics = metricsSink,
+            wsErrorMessage = { language, code ->
+                // Ключ ws_<code> живёт в i18n/messages_*.properties; язык
+                // зафиксирован на handshake (FR-8.3).
+                messageCatalog.message(
+                    "ws_${code.name.lowercase()}",
+                    messageCatalog.locale(language),
+                )
+            },
         )
         notificationRoutes(
             fcmRegistrationService = fcmRegistrationService,

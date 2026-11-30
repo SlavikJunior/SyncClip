@@ -53,6 +53,12 @@ fun Route.syncWebSocket(
     wsConfig: WebSocketConfig,
     metrics: io.github.slavikjunior.syncclip.server.contracts.metrics.MetricsSink =
         io.github.slavikjunior.syncclip.server.contracts.metrics.NoopMetricsSink,
+    /**
+     * Текст `ERROR.message` по языку handshake (FR-8.3). `:feature:sync` не
+     * знает каталог i18n из `:server:app`, поэтому локализатор передаёт app;
+     * без него остаётся машинный код, как раньше.
+     */
+    wsErrorMessage: (String?, WsErrorCode) -> String = { _, code -> code.name },
 ) {
     val logger = LoggerFactory.getLogger("SyncWebSocket")
 
@@ -100,6 +106,7 @@ fun Route.syncWebSocket(
                 context.deviceId,
             )
             val writer = launchWriter(session)
+            val acceptLanguage = call.request.headers[io.ktor.http.HttpHeaders.AcceptLanguage]
 
             try {
                 sendInitialPending(
@@ -111,7 +118,17 @@ fun Route.syncWebSocket(
                     json,
                     wsConfig.maxInitialPendingBytes,
                 )
-                readLoop(session, context, syncService, registry, json, logger, metrics)
+                readLoop(
+                    session = session,
+                    context = context,
+                    syncService = syncService,
+                    registry = registry,
+                    json = json,
+                    logger = logger,
+                    metrics = metrics,
+                    acceptLanguage = acceptLanguage,
+                    wsErrorMessage = wsErrorMessage,
+                )
             } finally {
                 registry.close(session)
                 writer.cancel()
@@ -192,9 +209,18 @@ private suspend fun DefaultWebSocketServerSession.readLoop(
     json: Json,
     logger: org.slf4j.Logger,
     metrics: io.github.slavikjunior.syncclip.server.contracts.metrics.MetricsSink,
+    acceptLanguage: String?,
+    wsErrorMessage: (String?, WsErrorCode) -> String,
 ) {
     var consecutiveErrors = 0
     var rateViolations = 0
+
+    suspend fun sendError(code: WsErrorCode, eventId: String?) {
+        registry.send(
+            session,
+            wsError(code, eventId, acceptLanguage, wsErrorMessage),
+        )
+    }
 
     for (frame in incoming) {
         if (frame !is Frame.Text) continue
@@ -205,7 +231,7 @@ private suspend fun DefaultWebSocketServerSession.readLoop(
         if (message == null) {
             consecutiveErrors++
             metrics.increment("syncclip_ws_invalid_packets_total")
-            registry.send(session, wsError(WsErrorCode.INVALID_PACKET, null))
+            sendError(WsErrorCode.INVALID_PACKET, null)
             if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
                 close(CloseReason(CLOSE_VIOLATED_POLICY, "invalid packets"))
                 return
@@ -219,7 +245,7 @@ private suspend fun DefaultWebSocketServerSession.readLoop(
                 if (!session.syncEvents.tryAcquire()) {
                     rateViolations++
                     metrics.increment("syncclip_ws_rate_limited_total", mapOf("type" to "sync_event"))
-                    registry.send(session, wsError(WsErrorCode.RATE_LIMIT_EXCEEDED, message.eventId))
+                    sendError(WsErrorCode.RATE_LIMIT_EXCEEDED, message.eventId)
                     if (rateViolations >= MAX_RATE_VIOLATIONS) {
                         close(CloseReason(CLOSE_VIOLATED_POLICY, "rate limit"))
                         return
@@ -239,7 +265,10 @@ private suspend fun DefaultWebSocketServerSession.readLoop(
                         report.latencyMillis,
                     )
                 } catch (e: AppException) {
-                    registry.send(session, wsError(e.code.wsCode ?: WsErrorCode.INVALID_PACKET, message.eventId))
+                    sendError(
+                        e.code.wsCode ?: WsErrorCode.INVALID_PACKET,
+                        message.eventId,
+                    )
                 } catch (e: Exception) {
                     logger.error("relay failed eventId={}", message.eventId, e)
                     close(CloseReason(CLOSE_INTERNAL_ERROR, "internal error"))
@@ -250,20 +279,23 @@ private suspend fun DefaultWebSocketServerSession.readLoop(
             is ClientWsMessage.Ack -> {
                 if (!session.acks.tryAcquire()) {
                     metrics.increment("syncclip_ws_rate_limited_total", mapOf("type" to "ack"))
-                    registry.send(session, wsError(WsErrorCode.RATE_LIMIT_EXCEEDED, message.eventId))
+                    sendError(WsErrorCode.RATE_LIMIT_EXCEEDED, message.eventId)
                     continue
                 }
                 try {
                     syncService.ack(context, message)
                 } catch (e: AppException) {
-                    registry.send(session, wsError(e.code.wsCode ?: WsErrorCode.INVALID_PACKET, message.eventId))
+                    sendError(
+                        e.code.wsCode ?: WsErrorCode.INVALID_PACKET,
+                        message.eventId,
+                    )
                 }
             }
 
             is ClientWsMessage.Ping -> {
                 if (!session.pings.tryAcquire()) {
                     metrics.increment("syncclip_ws_rate_limited_total", mapOf("type" to "ping"))
-                    registry.send(session, wsError(WsErrorCode.RATE_LIMIT_EXCEEDED, null))
+                    sendError(WsErrorCode.RATE_LIMIT_EXCEEDED, null)
                     continue
                 }
                 registry.send(session, ServerWsMessage.Pong(message.timestamp))
@@ -272,8 +304,13 @@ private suspend fun DefaultWebSocketServerSession.readLoop(
     }
 }
 
-private fun wsError(code: WsErrorCode, eventId: String?) = ServerWsMessage.Error(
+private fun wsError(
+    code: WsErrorCode,
+    eventId: String?,
+    acceptLanguage: String?,
+    wsErrorMessage: (String?, WsErrorCode) -> String,
+) = ServerWsMessage.Error(
     code = code,
-    message = code.name,
+    message = wsErrorMessage(acceptLanguage, code),
     eventId = eventId,
 )

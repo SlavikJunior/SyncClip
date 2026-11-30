@@ -42,6 +42,7 @@ public class SyncClipHttpClient(
     private val tokenRefresher: TokenRefresher? = null,
     private val onSessionExpired: (suspend () -> Unit)? = null,
     engine: HttpClientEngine? = null,
+    private val languageTagProvider: () -> String? = ::preferredLanguageTag,
 ) {
     public val baseUrl: String = baseUrl.trimEnd('/')
 
@@ -121,6 +122,10 @@ public class SyncClipHttpClient(
         }
         defaultRequest {
             url(baseUrl)
+            // FR-8.3: сервер локализует ошибки по языку интерфейса.
+            languageTagProvider()
+                ?.takeIf { it.isNotBlank() }
+                ?.let { tag -> header(HttpHeaders.AcceptLanguage, tag) }
             tokenProvider()
                 ?.takeIf { it.isNotBlank() }
                 ?.let { token -> header("Authorization", "Bearer $token") }
@@ -145,6 +150,10 @@ public class SyncClipHttpClient(
             tokenProvider()
                 ?.takeIf { it.isNotBlank() }
                 ?.let { token -> header(HttpHeaders.Authorization, "Bearer $token") }
+            // Язык фиксируется на handshake: сервер запоминает его для WS-ошибок.
+            languageTagProvider()
+                ?.takeIf { it.isNotBlank() }
+                ?.let { tag -> header(HttpHeaders.AcceptLanguage, tag) }
             extraHeaders.forEach { (name, value) -> header(name, value) }
         }
     }
