@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import io.github.slavikjunior.syncclip.feature.history.impl.presentation.state.HistoryEffect
 import io.github.slavikjunior.syncclip.feature.history.impl.presentation.state.HistoryIntent
 import io.github.slavikjunior.syncclip.feature.history.impl.presentation.state.HistoryViewModel
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
@@ -37,10 +38,17 @@ internal fun HistoryScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val undoMessage = stringResource(Res.string.history_undo)
     val undoAction = stringResource(Res.string.history_undo_action)
+    // US-021: обслуживание истории (удаление просроченных чувствительных
+    // записей и вытеснение по TTL) запускается именно открытием экрана —
+    // без этого интента срок жизни записей не соблюдался.
+    LaunchedEffect(viewModel) { viewModel.handleIntent(HistoryIntent.Load) }
     LaunchedEffect(Unit) {
         viewModel.effect.collect { effect ->
             when (effect) {
-                is HistoryEffect.ShowUndo -> {
+                // Снекбар живёт до 4 секунд: показываем его в отдельной
+                // корутине, иначе коллектор эффектов замирает и следующая
+                // навигация/ошибка ждёт закрытия снекбара.
+                is HistoryEffect.ShowUndo -> launch {
                     val result = snackbarHostState.showSnackbar(
                         message = undoMessage,
                         actionLabel = undoAction,
@@ -52,9 +60,9 @@ internal fun HistoryScreen(
                 }
 
                 is HistoryEffect.NavigateToDetail -> onOpenDetail(effect.id)
-                is HistoryEffect.ShowMessage -> snackbarHostState.showSnackbar(
-                    message = getString(effect.message),
-                )
+                is HistoryEffect.ShowMessage -> launch {
+                    snackbarHostState.showSnackbar(message = getString(effect.message))
+                }
             }
         }
     }

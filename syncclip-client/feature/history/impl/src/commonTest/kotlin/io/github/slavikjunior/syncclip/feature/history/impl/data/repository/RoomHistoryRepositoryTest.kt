@@ -17,13 +17,14 @@ import kotlin.time.Duration.Companion.minutes
 internal class RoomHistoryRepositoryTest {
 
     private val clock = MutableClock()
+    private val categoryDao = FakeCategoryDao()
     private val dao = FakeClipboardEventDao(
-        listOf(
+        initial = listOf(
             entity(id = "1", text = "first"),
             entity(id = "2", text = "second"),
         ),
+        onDeleteAssignments = { ids -> ids.forEach { categoryDao.deleteAssignmentsForEvent(it) } },
     )
-    private val categoryDao = FakeCategoryDao()
     private val repository = RoomHistoryRepository(
         dao = dao,
         categories = categoryDao,

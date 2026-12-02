@@ -10,6 +10,7 @@
     <string name="history_search_empty">Try another query</string>
     <string name="history_loading">Loading…</string>
     <string name="history_load_more">Load more</string>
+    <string name="history_load_failed">Could not load history</string>
     <string name="history_retry">Retry</string>
     <string name="history_recent">Recent</string>
     <string name="history_count">%1$d of %2$d</string>

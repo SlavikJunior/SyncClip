@@ -2,6 +2,8 @@ package io.github.slavikjunior.syncclip.feature.history.impl.presentation.state
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.slavikjunior.syncclip.core.clipboard.ClipboardGateway
+import io.github.slavikjunior.syncclip.core.platform.ignoreFailure
 import io.github.slavikjunior.syncclip.feature.history.impl.domain.model.HistoryEntryType
 import io.github.slavikjunior.syncclip.feature.history.impl.domain.repository.HistoryRepository
 import io.github.slavikjunior.syncclip.shared.model.DeviceDirectory
@@ -20,6 +22,7 @@ internal class HistoryDetailViewModel(
     private val eventId: String,
     private val repository: HistoryRepository,
     private val deviceDirectory: DeviceDirectory? = null,
+    private val gateway: ClipboardGateway? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(HistoryDetailUiState())
@@ -33,6 +36,7 @@ internal class HistoryDetailViewModel(
             HistoryDetailIntent.Load -> load()
             HistoryDetailIntent.Delete -> delete()
             HistoryDetailIntent.TogglePin -> togglePin()
+            HistoryDetailIntent.Copy -> copy()
             is HistoryDetailIntent.ToggleCategory -> toggleCategory(intent.categoryId)
             HistoryDetailIntent.Back -> viewModelScope.launch {
                 _effect.send(HistoryDetailEffect.NavigateBack)
@@ -40,7 +44,16 @@ internal class HistoryDetailViewModel(
         }
     }
 
+    /**
+     * `LaunchedEffect(Unit)` в экране перезапускается при каждой новой
+     * композиции (поворот, смена размера окна), а ViewModel переживает её.
+     * Без флага подписки на категории множатся и переживают экран.
+     */
+    private var observersStarted = false
+
     private fun load() {
+        if (observersStarted) return
+        observersStarted = true
         viewModelScope.launch {
             // Сбой чтения (повреждённая БД, нет места) — это «запись не
             // найдена», а не падение экрана: исключение ушло бы в
@@ -111,6 +124,17 @@ internal class HistoryDetailViewModel(
             if (runCatching { repository.delete(entry.id) }.isFailure) return@launch
             _effect.send(HistoryDetailEffect.NavigateBack)
         }
+    }
+
+    /**
+     * US-020: вставка идёт через gateway, чтобы наблюдатель буфера не принял
+     * её за новое пользовательское копирование (иначе в истории появляется
+     * дубль только что открытой записи).
+     */
+    private fun copy() {
+        val entry = _state.value.entry ?: return
+        val target = gateway ?: return
+        viewModelScope.launch { ignoreFailure("HistoryDetailViewModel.copy") { target.insert(entry.text) } }
     }
 
     private fun togglePin() {

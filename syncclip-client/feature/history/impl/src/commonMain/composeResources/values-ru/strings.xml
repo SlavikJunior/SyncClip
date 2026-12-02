@@ -10,6 +10,7 @@
     <string name="history_search_empty">Попробуйте изменить запрос</string>
     <string name="history_loading">Загрузка…</string>
     <string name="history_load_more">Загрузить ещё</string>
+    <string name="history_load_failed">Не удалось загрузить историю</string>
     <string name="history_retry">Повторить</string>
     <string name="history_recent">Недавние</string>
     <string name="history_count">%1$d из %2$d</string>

@@ -46,5 +46,14 @@ val historyModule = module {
         )
     }
     // eventId приходит параметром Koin: экран деталей открывается для конкретной записи.
-    factory { params -> HistoryDetailViewModel(params.get(), get(), getOrNull()) }
+    factory {
+        params ->
+        HistoryDetailViewModel(
+            eventId = params.get(),
+            repository = get(),
+            deviceDirectory = getOrNull(),
+            // US-020: копирование из детали проходит эхо-защиту gateway.
+            gateway = getOrNull(),
+        )
+    }
 }

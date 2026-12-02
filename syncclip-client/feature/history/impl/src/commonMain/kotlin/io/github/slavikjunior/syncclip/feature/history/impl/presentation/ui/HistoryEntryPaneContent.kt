@@ -62,6 +62,11 @@ internal fun HistoryEntryPaneContent(
     nowMillis: Long = Clock.System.now().toEpochMilliseconds(),
     onPinClick: (() -> Unit)? = null,
     onDeleteClick: (() -> Unit)? = null,
+    /**
+     * US-020: копирование через gateway (эхо-защита). Если передан — кнопка
+     * не пишет в системный буфер напрямую.
+     */
+    onCopy: (() -> Unit)? = null,
     /** US-023: пикер категорий; пустой список — секция не показывается. */
     categories: List<HistoryCategory> = emptyList(),
     assignedCategoryIds: Set<String> = emptySet(),
@@ -140,7 +145,11 @@ internal fun HistoryEntryPaneContent(
         Row(horizontalArrangement = Arrangement.spacedBy(SyncClipSpacing.sm)) {
             TextButton(
                 onClick = {
-                    clipboard.setText(AnnotatedString(entry.text))
+                    if (onCopy != null) {
+                        onCopy()
+                    } else {
+                        clipboard.setText(AnnotatedString(entry.text))
+                    }
                     copied = true
                 },
             ) {

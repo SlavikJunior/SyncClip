@@ -18,6 +18,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,12 +49,17 @@ public fun SearchField(
     shortcutHint: String? = null,
     /** US-026: Ctrl/⌘+F ставит фокус в поле, не проксируя событие. */
     focusRequester: FocusRequester? = null,
+    /** Нужен экранам, где Delete/Enter имеют своё значение, пока поле в фокусе. */
+    onFocusChanged: ((Boolean) -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.medium
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val borderColor = if (focused) scheme.primary else scheme.outlineVariant
+    if (onFocusChanged != null) {
+        LaunchedEffect(focused) { onFocusChanged(focused) }
+    }
 
     BasicTextField(
         value = value,

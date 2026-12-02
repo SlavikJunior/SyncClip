@@ -36,6 +36,7 @@ import kotlin.time.Clock
 import syncclip.feature.history.impl.generated.resources.Res
 import syncclip.feature.history.impl.generated.resources.history_copied
 import syncclip.feature.history.impl.generated.resources.history_copy_failed
+import syncclip.feature.history.impl.generated.resources.history_load_failed
 import syncclip.feature.history.impl.generated.resources.history_send_empty
 import syncclip.feature.history.impl.generated.resources.history_send_no_devices
 import syncclip.feature.history.impl.generated.resources.history_send_offline
@@ -70,6 +71,13 @@ internal class HistoryViewModel(
     private var consumedRows: Int = 0
     private var hasMoreRows: Boolean = true
 
+    /**
+     * Номер набора фильтров. `LoadNextPage` читает страницу асинхронно; если за
+     * это время пользователь сменил запрос/фильтр/категорию, страница чужого
+     * запроса не должна дописаться в список.
+     */
+    private var requestGeneration: Int = 0
+
     init {
         // Сначала показываем прошлый снимок первого экрана из ОЗУ (NFR < 50 мс),
         // затем Room присылает актуальную страницу и заменяет его.
@@ -88,12 +96,25 @@ internal class HistoryViewModel(
                     repository.observePage(query, categoryId, PAGE_SIZE, 0)
                         // Сбой чтения (повреждённая БД, нет места) не должен
                         // ни ронять коллектор, ни оставлять скелет на экране.
-                        .catch { emit(emptyList()) }
+                        // `page = null` — сигнал ошибки, а не «история пуста».
+                        .map<List<HistoryEntry>, List<HistoryEntry>?> { it }
+                        .catch { emit(null) }
                         .map { page -> PageResult(query, filter, categoryId, page) }
                 }
                 .collect { result ->
+                    val page = result.page
+                    if (page == null) {
+                        _state.update {
+                            it.copy(
+                                isLoading = false,
+                                isLoadingMore = false,
+                                error = Res.string.history_load_failed,
+                            )
+                        }
+                        return@collect
+                    }
                     val devices = loadDevices()
-                    val entries = result.page
+                    val entries = page
                         .map { entry -> entry.toUi(devices[entry.sourceDeviceId]) }
                         .filter { entry -> result.filter.matches(entry) }
                     // Запрос выполняется до update: `update` перезапускает лямбду
@@ -109,17 +130,16 @@ internal class HistoryViewModel(
                     }.getOrDefault(0)
                     // Первая страница всегда читается с offset = 0: следующая
                     // начинается ровно за ней.
-                    consumedRows = result.page.size
-                    hasMoreRows = result.page.size == PAGE_SIZE
+                    consumedRows = page.size
+                    hasMoreRows = page.size == PAGE_SIZE
                     val more = hasMoreRows && consumedRows < totalCount
                     _state.update { current ->
                         current.copy(
-                            query = result.query,
-                            filter = result.filter,
                             entries = entries,
                             totalCount = totalCount,
                             hasMore = more,
                             isLoading = false,
+                            error = null,
                         )
                     }
                 }
@@ -208,6 +228,7 @@ internal class HistoryViewModel(
     }
 
     private fun onQueryChanged(value: String) {
+        requestGeneration++
         consumedRows = 0
         hasMoreRows = true
         _state.update {
@@ -217,6 +238,7 @@ internal class HistoryViewModel(
     }
 
     private fun onFilterChanged(filter: HistoryFilter) {
+        requestGeneration++
         consumedRows = 0
         hasMoreRows = true
         _state.update { it.copy(filter = filter, isLoading = true, hasMore = false) }
@@ -224,6 +246,7 @@ internal class HistoryViewModel(
     }
 
     private fun onCategoryChanged(categoryId: String?) {
+        requestGeneration++
         consumedRows = 0
         hasMoreRows = true
         _state.update {
@@ -239,6 +262,7 @@ internal class HistoryViewModel(
             // видимых записей: фильтр по типу прячет часть страницы.
             if (current.isLoadingMore || !hasMoreRows) return@launch
             if (consumedRows >= current.totalCount) return@launch
+            val generation = requestGeneration
             _state.update { it.copy(isLoadingMore = true) }
             val offset = consumedRows
             // Ошибка чтения не должна ни ронять экран, ни оставлять его в
@@ -252,7 +276,7 @@ internal class HistoryViewModel(
                     offset,
                 ).first()
             }.getOrNull()
-            if (next == null) {
+            if (next == null || generation != requestGeneration) {
                 _state.update { it.copy(isLoadingMore = false) }
                 return@launch
             }
@@ -466,5 +490,6 @@ private data class PageResult(
     val query: String,
     val filter: HistoryFilter,
     val categoryId: String?,
-    val page: List<HistoryEntry>,
+    /** `null` — чтение из БД упало; это ошибка, а не пустая история. */
+    val page: List<HistoryEntry>?,
 )

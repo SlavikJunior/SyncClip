@@ -5,6 +5,7 @@ import io.github.slavikjunior.syncclip.core.database.CategoryEntity
 import io.github.slavikjunior.syncclip.core.database.ClipboardEventDao
 import io.github.slavikjunior.syncclip.core.database.EventCategoryEntity
 import io.github.slavikjunior.syncclip.core.database.PresetCategories
+import io.github.slavikjunior.syncclip.core.database.escapeLikePattern
 import io.github.slavikjunior.syncclip.feature.history.impl.data.cache.HistoryPageCache
 import io.github.slavikjunior.syncclip.feature.history.impl.data.mapper.toDomain
 import io.github.slavikjunior.syncclip.feature.history.impl.data.mapper.toEntity
@@ -29,7 +30,7 @@ internal class RoomHistoryRepository(
         offset: Int,
     ): Flow<List<HistoryEntry>> {
         val source = if (categoryId == null) {
-            dao.observeSearchPage(query, limit, offset)
+            dao.observeSearchPage(escapeLikePattern(query), limit, offset)
         } else {
             dao.observeCategoryPage(categoryId, limit, offset)
         }
@@ -44,7 +45,7 @@ internal class RoomHistoryRepository(
 
     override suspend fun cachedFirstPage(limit: Int): List<HistoryEntry>? = pageCache.firstPage(limit)
 
-    override suspend fun count(query: String): Int = dao.count(query)
+    override suspend fun count(query: String): Int = dao.count(escapeLikePattern(query))
 
     override suspend fun countInCategory(categoryId: String): Int = dao.countInCategory(categoryId)
 
@@ -70,8 +71,7 @@ internal class RoomHistoryRepository(
     }
 
     override suspend fun delete(id: String) {
-        dao.delete(id)
-        categories.deleteAssignmentsForEvent(id)
+        dao.deleteWithAssignments(listOf(id))
         pageCache.invalidate()
     }
 
@@ -93,9 +93,8 @@ internal class RoomHistoryRepository(
     override suspend fun clearExpiredSensitive(nowMillis: Long): Int {
         val ids = dao.expiredSensitiveIds(nowMillis)
         if (ids.isEmpty()) return 0
-        dao.deleteByIds(ids)
-        // Связи категорий удалённых записей больше не нужны.
-        ids.forEach { categories.deleteAssignmentsForEvent(it) }
+        // Записи и связи категорий удаляются одной транзакцией.
+        dao.deleteWithAssignments(ids)
         pageCache.invalidate()
         return ids.size
     }
@@ -108,11 +107,9 @@ internal class RoomHistoryRepository(
             // ограничено сверху, чтобы не читать всю историю в память.
             ids += dao.oldestUnpinnedIds((total - maxCount).coerceAtMost(EVICTION_BATCH))
         }
-        dao.deleteByIds(ids.toList())
-        if (ids.isNotEmpty()) {
-            ids.forEach { categories.deleteAssignmentsForEvent(it) }
-            pageCache.invalidate()
-        }
+        if (ids.isEmpty()) return 0
+        dao.deleteWithAssignments(ids.toList())
+        pageCache.invalidate()
         return ids.size
     }
 

@@ -92,10 +92,12 @@ import syncclip.feature.history.impl.generated.resources.history_favorites_empty
 import syncclip.feature.history.impl.generated.resources.history_favorite
 import syncclip.feature.history.impl.generated.resources.history_filter_all
 import syncclip.feature.history.impl.generated.resources.history_found
+import syncclip.feature.history.impl.generated.resources.history_load_failed
 import syncclip.feature.history.impl.generated.resources.history_load_more
 import syncclip.feature.history.impl.generated.resources.history_pin
 import syncclip.feature.history.impl.generated.resources.history_pin_swipe
 import syncclip.feature.history.impl.generated.resources.history_recent
+import syncclip.feature.history.impl.generated.resources.history_retry
 import syncclip.feature.history.impl.generated.resources.history_send
 import syncclip.feature.history.impl.generated.resources.history_unfavorite
 import syncclip.feature.history.impl.generated.resources.history_search_clear
@@ -146,15 +148,58 @@ internal fun HistoryContent(
             }
         },
     ) { padding ->
-        HistoryListPane(
-            modifier = Modifier.padding(padding).fillMaxSize(),
-            state = state,
-            onIntent = onIntent,
-            nowMillis = nowMillis,
-        )
+        Column(modifier = Modifier.padding(padding).fillMaxSize()) {
+            val error = state.error
+            if (error != null) {
+                HistoryErrorBanner(
+                    message = stringResource(error),
+                    onRetry = { onIntent(HistoryIntent.Load) },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+            HistoryListPane(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                state = state,
+                onIntent = onIntent,
+                nowMillis = nowMillis,
+            )
+        }
     }
     if (state.sendDialog != null) {
         HistorySendDialog(state = state.sendDialog, onIntent = onIntent)
+    }
+}
+
+/**
+ * Ошибка чтения истории. Без явного баннера сбой БД выглядел как «история
+ * пуста»: пользователь видел EmptyState и не знал, что можно повторить.
+ */
+@Composable
+private fun HistoryErrorBanner(
+    message: String,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onRetry) {
+                Text(text = stringResource(Res.string.history_retry))
+            }
+        }
     }
 }
 
@@ -167,6 +212,8 @@ private fun HistoryListPane(
 ) {
     val rootFocus = remember { FocusRequester() }
     val searchFocus = remember { FocusRequester() }
+    // Delete в поле поиска — это удаление символа, а не записи истории.
+    var searchFocused by remember { mutableStateOf(false) }
     // US-026: клавиатурные шорткаты работают, когда фокус внутри экрана.
     // Корень забирает фокус при открытии, поиск — по Ctrl/⌘+F.
     LaunchedEffect(Unit) {
@@ -183,6 +230,7 @@ private fun HistoryListPane(
                     event = event,
                     state = state,
                     onIntent = onIntent,
+                    searchFocused = searchFocused,
                     focusSearch = { searchFocus.requestFocus() },
                 )
             }
@@ -205,6 +253,7 @@ private fun HistoryListPane(
                 null
             },
             focusRequester = searchFocus,
+            onFocusChanged = { focused -> searchFocused = focused },
         )
         Spacer(modifier = Modifier.height(SyncClipSpacing.md))
         HistoryFilterChips(
@@ -593,16 +642,18 @@ private fun HistoryEntryRow(
             }
         },
         content = {
-            ClipboardCard(
-                text = if (hidden) {
+            val highlightColor = MaterialTheme.colorScheme.tertiaryContainer
+            // Подсветка строится на каждый рекомпоз карточки (скролл, тема):
+            // remember по входным данным убирает лишние аллокации AnnotatedString.
+            val displayedText = remember(entry.text, query, hidden, highlightColor) {
+                if (hidden) {
                     AnnotatedString(PrivacyMask.mask(entry.text))
                 } else {
-                    HighlightText(
-                        text = entry.text,
-                        query = query,
-                        color = MaterialTheme.colorScheme.tertiaryContainer,
-                    )
-                },
+                    HighlightText(text = entry.text, query = query, color = highlightColor)
+                }
+            }
+            ClipboardCard(
+                text = displayedText,
                 type = entry.type.toClipboardCardType(),
                 typeLabel = HistoryTypeLabel(entry.type),
                 sourceLabel = HistorySourceLabel(entry),
@@ -671,6 +722,7 @@ private fun handleHistoryShortcut(
     event: KeyEvent,
     state: HistoryUiState,
     onIntent: (HistoryIntent) -> Unit,
+    searchFocused: Boolean,
     focusSearch: () -> Unit,
 ): Boolean {
     if (event.type != KeyEventType.KeyDown) return false
@@ -698,7 +750,7 @@ private fun handleHistoryShortcut(
             }
         }
 
-        event.key == Key.Delete && selectedId != null -> {
+        event.key == Key.Delete && selectedId != null && !searchFocused -> {
             onIntent(HistoryIntent.Delete(selectedId))
             true
         }
