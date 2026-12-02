@@ -4,6 +4,7 @@ import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import io.github.slavikjunior.syncclip.core.datastore.AppSettingsStore
 import io.github.slavikjunior.syncclip.core.firebase.FirebasePushTokens
+import io.github.slavikjunior.syncclip.core.platform.AppLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -24,6 +25,7 @@ class SyncClipMessagingService : FirebaseMessagingService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     override fun onNewToken(token: String) {
+        AppLog.i("FcmService", "new token", "token" to AppLog.length(token))
         FirebasePushTokens.publish(token)
     }
 
@@ -34,6 +36,7 @@ class SyncClipMessagingService : FirebaseMessagingService() {
         val body = message.notification?.body
             ?: message.data[KEY_BODY].orEmpty()
         val kind = message.data[KEY_TYPE]
+        AppLog.i("FcmService", "message received", "kind" to kind, "hasTitle" to (title.isNotBlank()))
         scope.launch {
             val settings = runCatching { GlobalContext.get().get<AppSettingsStore>() }
                 .getOrNull()
@@ -42,8 +45,10 @@ class SyncClipMessagingService : FirebaseMessagingService() {
             // Настройки недоступны (процесс только поднялся) — показываем:
             // лучше лишнее уведомление, чем пропущенное событие безопасности.
             if (settings != null && !isEnabled(kind, settings.newDevice, settings.failedSignIn)) {
+                AppLog.i("FcmService", "message suppressed by settings", "kind" to kind)
                 return@launch
             }
+            AppLog.i("FcmService", "notification shown", "kind" to kind)
             SyncClipNotifications.show(
                 context = this@SyncClipMessagingService,
                 title = title,

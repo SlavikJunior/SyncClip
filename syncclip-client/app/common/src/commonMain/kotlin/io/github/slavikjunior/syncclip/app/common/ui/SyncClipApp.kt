@@ -53,6 +53,7 @@ import io.github.slavikjunior.syncclip.core.designsystem.theme.ThemePreset
 import io.github.slavikjunior.syncclip.core.designsystem.theme.ThemeState
 import io.github.slavikjunior.syncclip.core.firebase.PushTokenSource
 import io.github.slavikjunior.syncclip.core.platform.BiometricAuthenticator
+import io.github.slavikjunior.syncclip.core.platform.AppLog
 import io.github.slavikjunior.syncclip.core.platform.FailureLog
 import io.github.slavikjunior.syncclip.core.platform.ignoreFailure
 import io.github.slavikjunior.syncclip.feature.auth.api.PushTokenRegistrar
@@ -110,7 +111,26 @@ public fun SyncClipApp() {
     var keyHydrated by remember { mutableStateOf(false) }
 
     LaunchedEffect(sessionStore) {
+        AppLog.i("AppRoot", "composition started")
         sessionStore.refresh()
+    }
+
+    // Диагностика: почему показан тот или иной экран корня. Это первое, что
+    // нужно при разборе «приложение зависло на прогресс/пароле/блокировке».
+    LaunchedEffect(sessionState, keyHydrated, e2eeKey, locked, sessionExpired) {
+        AppLog.state(
+            "AppRoot",
+            "gate",
+            "session" to when (val current = sessionState) {
+                SessionState.Loading -> "Loading"
+                SessionState.SignedOut -> "SignedOut"
+                is SessionState.SignedIn -> if (current.session.isGuest) "SignedInGuest" else "SignedIn"
+            },
+            "keyHydrated" to keyHydrated,
+            "e2eeKey" to (e2eeKey != null),
+            "locked" to locked,
+            "expired" to sessionExpired,
+        )
     }
 
     // Тема и размер шрифта — из DataStore (US-011, US-012): после перезапуска
@@ -154,6 +174,12 @@ public fun SyncClipApp() {
             delay(SESSION_TIMEOUT_TICK_MS)
             val idleMillis = Clock.System.now().toEpochMilliseconds() - lastActivityMillis
             if (idleMillis >= sessionTimeoutMinutes * 60_000L) {
+                AppLog.w(
+                    "AppRoot",
+                    "session timeout logout",
+                    "idleMs" to idleMillis,
+                    "timeoutMinutes" to sessionTimeoutMinutes,
+                )
                 ignoreFailure("SyncClipApp.sessionTimeout.logout") {
                     sessionStore.clear()
                     keyStore.clear()
@@ -171,6 +197,7 @@ public fun SyncClipApp() {
     // Конвейер живёт вне Compose (на Desktop окно можно скрыть в трей).
     // Desktop `main` запускает его раньше; повторный старт идемпотентен.
     LaunchedEffect(Unit) {
+        AppLog.d("AppRoot", "runtime start requested")
         runtime.start(this)
     }
 

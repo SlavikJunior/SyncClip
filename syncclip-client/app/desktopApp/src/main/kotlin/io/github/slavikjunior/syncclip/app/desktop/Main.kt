@@ -28,7 +28,10 @@ import java.awt.Dimension
 import io.github.slavikjunior.syncclip.app.common.ui.TrayLabels
 import io.github.slavikjunior.syncclip.app.desktop.documents.DesktopDocumentGateway
 import io.github.slavikjunior.syncclip.app.desktop.theme.SyncClipTrayIcon
+import io.github.slavikjunior.syncclip.core.platform.AppLog
 import io.github.slavikjunior.syncclip.core.platform.DocumentGateway
+import io.github.slavikjunior.syncclip.core.platform.JvmLogSink
+import io.github.slavikjunior.syncclip.core.platform.LogLevel
 import io.github.slavikjunior.syncclip.core.platform.ignoreFailure
 import org.koin.core.context.loadKoinModules
 import org.koin.core.context.startKoin
@@ -41,6 +44,15 @@ import org.koin.dsl.module
  * сворачивает приложение в трей, захват и синхронизация продолжают работать.
  */
 fun main() {
+    // Журнал ставится первым: Koin, DataStore и конвейер пишут уже в файл.
+    AppLog.install(sink = JvmLogSink(), minLevel = LogLevel.DEBUG)
+    AppLog.i(
+        "App",
+        "process start",
+        "os" to System.getProperty("os.name"),
+        "java" to System.getProperty("java.version"),
+        "logDir" to JvmLogSink.logDirectory().path,
+    )
     val koin = startKoin {
         modules(appModules())
     }.koin
@@ -55,6 +67,7 @@ fun main() {
     val sectionRequests: AppSectionRequests = koin.get()
     val settings: ClipboardSettingsStore = koin.get()
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    AppLog.i("Desktop", "runtime start from main")
     runtime.start(appScope)
 
     val windowVisible = mutableStateOf(true)
@@ -64,7 +77,7 @@ fun main() {
     }
 
     val hotkey = GlobalHotkey(onTrigger = openHistory)
-    hotkey.start()
+    AppLog.i("Desktop", "hotkey registration result", "registered" to hotkey.start())
 
     application {
         val visible by windowVisible
@@ -73,7 +86,18 @@ fun main() {
         val labels = TrayLabels()
 
         LaunchedEffect(settings) {
-            settings.state.collect { clipboardSettings = it }
+            settings.state.collect { next ->
+                clipboardSettings = next
+                AppLog.state(
+                    "Desktop",
+                    "clipboardSettings",
+                    "online" to next.isOnline,
+                    "autoInsert" to next.autoInsert,
+                    "maxEntries" to next.maxEntries,
+                    "ttlHours" to next.ttlHours,
+                    "pauseUntil" to next.pauseUntilMillis,
+                )
+            }
         }
 
         Tray(
@@ -102,6 +126,7 @@ fun main() {
             Item(
                 labels.exit,
                 onClick = {
+                    AppLog.i("Desktop", "exit requested")
                     hotkey.stop()
                     appScope.cancel()
                     koin.close()
@@ -113,7 +138,10 @@ fun main() {
         val windowState = rememberWindowState(size = DpSize(1200.dp, 800.dp))
         Window(
             visible = visible,
-            onCloseRequest = { windowVisible.value = false },
+            onCloseRequest = {
+                AppLog.i("Desktop", "window close requested: hiding to tray")
+                windowVisible.value = false
+            },
             state = windowState,
             title = windowTitle(paused = !clipboardSettings.isOnline),
         ) {

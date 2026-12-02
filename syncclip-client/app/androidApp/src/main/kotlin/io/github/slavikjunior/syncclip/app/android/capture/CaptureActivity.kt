@@ -6,6 +6,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
 import io.github.slavikjunior.syncclip.app.android.R
+import io.github.slavikjunior.syncclip.core.platform.AppLog
 import io.github.slavikjunior.syncclip.core.platform.FailureLog
 import io.github.slavikjunior.syncclip.feature.sync.api.ClipboardCaptureStarter
 import kotlinx.coroutines.CancellationException
@@ -38,7 +39,15 @@ class CaptureActivity : ComponentActivity() {
             }
         val sharedText = sharedText(intent)
         val isClipboardCapture = intent?.action == ACTION_CAPTURE_CLIPBOARD
+        AppLog.i(
+            "CaptureActivity",
+            "onCreate",
+            "action" to intent?.action,
+            "sharedText" to AppLog.fingerprint(sharedText),
+            "clipboardCapture" to isClipboardCapture,
+        )
         if (sharedText == null && !isClipboardCapture) {
+            AppLog.w("CaptureActivity", "ignored: nothing to capture")
             finish()
             return
         }
@@ -59,6 +68,7 @@ class CaptureActivity : ComponentActivity() {
                 FailureLog.report("CaptureActivity.capture", error)
                 CaptureOutcome.Failed
             }
+            AppLog.i("CaptureActivity", "capture outcome", "outcome" to outcome.name)
             Toast.makeText(applicationContext, outcome.messageRes, Toast.LENGTH_SHORT).show()
             finish()
         }

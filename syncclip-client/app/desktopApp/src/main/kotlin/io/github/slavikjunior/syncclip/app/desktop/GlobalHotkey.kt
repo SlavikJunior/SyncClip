@@ -4,6 +4,7 @@ import com.github.kwhat.jnativehook.GlobalScreen
 import com.github.kwhat.jnativehook.keyboard.NativeKeyAdapter
 import com.github.kwhat.jnativehook.keyboard.NativeKeyEvent
 import com.github.kwhat.jnativehook.keyboard.NativeKeyListener
+import io.github.slavikjunior.syncclip.core.platform.AppLog
 import io.github.slavikjunior.syncclip.core.platform.ignoreFailure
 
 /**
@@ -22,12 +23,16 @@ internal class GlobalHotkey(
     private var registered = false
 
     fun start(): Boolean {
-        if (registered) return true
+        if (registered) {
+            AppLog.d("Hotkey", "start ignored: already registered")
+            return true
+        }
         return runCatching {
             GlobalScreen.registerNativeHook()
             val keyListener = object : NativeKeyAdapter() {
                 override fun nativeKeyPressed(event: NativeKeyEvent) {
                     if (HotkeyMatcher.isOpenHistory(event.modifiers, event.keyCode)) {
+                        AppLog.i("Hotkey", "hotkey pressed")
                         onTrigger()
                     }
                 }
@@ -35,11 +40,18 @@ internal class GlobalHotkey(
             GlobalScreen.addNativeKeyListener(keyListener)
             listener = keyListener
             registered = true
+            AppLog.i("Hotkey", "global hotkey registered")
             true
-        }.getOrDefault(false)
+        }.getOrElse { error ->
+            // На macOS без Accessibility хоткей молча не работает — без этой
+            // записи «хоткей не открывает историю» неотличим от сбоя UI.
+            AppLog.w("Hotkey", "registration failed", "type" to error::class.simpleName, "message" to error.message)
+            false
+        }
     }
 
     fun stop() {
+        if (registered) AppLog.i("Hotkey", "stopping")
         listener?.let { GlobalScreen.removeNativeKeyListener(it) }
         listener = null
         if (registered) {

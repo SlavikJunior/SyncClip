@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import io.github.slavikjunior.syncclip.core.platform.AppLog
 
 /**
  * Плитка в шторке: «Захватить буфер» (FR-3.2, п.3).
@@ -19,6 +20,7 @@ class CaptureTileService : TileService() {
     @SuppressLint("StartActivityAndCollapseDeprecated")
     override fun onClick() {
         super.onClick()
+        AppLog.i("CaptureTile", "tile clicked")
         val intent = Intent(this, CaptureActivity::class.java).apply {
             action = CaptureActivity.ACTION_CAPTURE_CLIPBOARD
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
@@ -39,6 +41,7 @@ class CaptureTileService : TileService() {
 
     override fun onStartListening() {
         super.onStartListening()
+        AppLog.d("CaptureTile", "onStartListening")
         qsTile?.apply {
             state = Tile.STATE_INACTIVE
             label = getString(io.github.slavikjunior.syncclip.app.android.R.string.tile_capture_label)
