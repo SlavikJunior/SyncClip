@@ -4,6 +4,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.HttpSend
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.logging.LogLevel
 import io.ktor.client.plugins.logging.Logger
@@ -104,12 +105,23 @@ public class SyncClipHttpClient(
                 contentType = ContentType.Application.Json,
             )
         }
+        // Без таймаутов полуоткрытый TCP (потерянный Wi-Fi, NAT-таймаут)
+        // оставляет запрос висеть навсегда: пользователь видит вечный спиннер,
+        // а WebSocket не узнаёт, что соединение мертво.
+        install(HttpTimeout) {
+            requestTimeoutMillis = REQUEST_TIMEOUT_MILLIS
+            connectTimeoutMillis = CONNECT_TIMEOUT_MILLIS
+            socketTimeoutMillis = SOCKET_TIMEOUT_MILLIS
+        }
         install(WebSockets) {
             // Сервер не должен присылать кадры больше полезной нагрузки паспорта
             // (512 КиБ + base64 + JSON). Без лимита скомпрометированный relay
             // или прокси может прислать кадр в сотни мегабайт, и клиент упадёт
             // по OOM до того, как применит проверку размера после расшифровки.
             maxFrameSize = MAX_FRAME_BYTES
+            // Ping заставляет мёртвое соединение «отвалиться» по таймауту:
+            // без него переподключение в `SyncTransport` не запускается.
+            pingIntervalMillis = WS_PING_INTERVAL_MILLIS
         }
         install(Logging) {
             // Только метод/URL/статус: тела запросов не логируются (SEC-06).
@@ -180,5 +192,17 @@ public class SyncClipHttpClient(
          * Держится в двух местах осознанно — модули не зависят друг от друга.
          */
         const val MAX_FRAME_BYTES = 1024L * 1024L
+
+        /** Обычный REST-вызов: паспорт требует ответ за секунды, не минуты. */
+        const val REQUEST_TIMEOUT_MILLIS = 20_000L
+
+        /** Установка соединения: мобильная сеть после пробуждения может думать. */
+        const val CONNECT_TIMEOUT_MILLIS = 10_000L
+
+        /** Тишина в сокете дольше — соединение считается мёртвым. */
+        const val SOCKET_TIMEOUT_MILLIS = 20_000L
+
+        /** Ping WebSocket: быстрее серверного простоя, медленнее UI-таймаута. */
+        const val WS_PING_INTERVAL_MILLIS = 20_000L
     }
 }

@@ -5,6 +5,8 @@ import io.github.slavikjunior.syncclip.core.platform.ignoreFailure
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.ServerSocket
+import java.net.Socket
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +33,10 @@ internal class JavaTcpLanServer(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var acceptJob: Job? = null
 
+    // Живые клиентские соединения: stop() обязан их закрыть, иначе обработчик
+    // висит на чтении до собственного таймаута, а дескрипторы не освобождаются.
+    private val clients = ConcurrentHashMap.newKeySet<Socket>()
+
     @Volatile
     private var serverSocket: ServerSocket? = null
 
@@ -56,6 +62,7 @@ internal class JavaTcpLanServer(
                     }
                     // Соединение — отдельный ребёнок SupervisorJob: падение
                     // обработчика одного пира не должно отменять acceptJob.
+                    clients.add(client)
                     scope.launch {
                         // `getInputStream()` бросает, если пир закрыл связь сразу
                         // после accept (сканирование портов): сокет закрываем,
@@ -64,6 +71,7 @@ internal class JavaTcpLanServer(
                             JavaLanRawStream(client)
                         } catch (_: Exception) {
                             ignoreFailure("JavaTcpLanServer.accept") { client.close() }
+                            clients.remove(client)
                             return@launch
                         }
                         try {
@@ -76,6 +84,7 @@ internal class JavaTcpLanServer(
                             // процесса на Android.
                             FailureLog.report("JavaTcpLanServer.handle", error)
                         } finally {
+                            clients.remove(client)
                             stream.close()
                         }
                     }
@@ -91,6 +100,10 @@ internal class JavaTcpLanServer(
     private fun stopInternal() {
         acceptJob?.cancel()
         acceptJob = null
+        // Сначала закрываем клиентов: их обработчики должны завершиться, а не
+        // ждать таймаута чтения.
+        clients.forEach { client -> ignoreFailure("JavaTcpLanServer.client") { client.close() } }
+        clients.clear()
         ignoreFailure("JavaTcpLanServer.stop") { serverSocket?.close() }
         serverSocket = null
     }

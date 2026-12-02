@@ -18,6 +18,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import platform.posix.AF_INET
 import platform.posix.SOCK_STREAM
@@ -38,6 +40,12 @@ internal class IosPosixLanServer : LanServer {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var acceptJob: Job? = null
+
+    // Живые клиентские дескрипторы: stop() закрывает их, иначе обработчик
+    // висит на recv до SO_RCVTIMEO, а дескрипторы копятся. Доступ из
+    // многопоточного scope — под мьютексом.
+    private val clientsLock = Mutex()
+    private val clients = mutableSetOf<Int>()
 
     private var descriptor: Int = -1
 
@@ -89,11 +97,13 @@ internal class IosPosixLanServer : LanServer {
                             delay(ACCEPT_RETRY_DELAY_MILLIS)
                             continue
                         }
+                        clientsLock.withLock { clients.add(client) }
                         launch {
                             val stream = try {
                                 IosPosixLanRawStream(client)
                             } catch (_: Exception) {
                                 close(client)
+                                clientsLock.withLock { clients.remove(client) }
                                 return@launch
                             }
                             try {
@@ -105,6 +115,7 @@ internal class IosPosixLanServer : LanServer {
                                 // scope без CoroutineExceptionHandler.
                                 FailureLog.report("IosPosixLanServer.handle", error)
                             } finally {
+                                clientsLock.withLock { clients.remove(client) }
                                 stream.close()
                             }
                         }
@@ -118,9 +129,15 @@ internal class IosPosixLanServer : LanServer {
         withContext(Dispatchers.Default) { stopInternal() }
     }
 
-    private fun stopInternal() {
+    private suspend fun stopInternal() {
         acceptJob?.cancel()
         acceptJob = null
+        // Клиентов закрываем до серверного дескриптора: их обработчики должны
+        // завершиться, а не ждать SO_RCVTIMEO.
+        clientsLock.withLock {
+            clients.forEach { client -> close(client) }
+            clients.clear()
+        }
         if (descriptor >= 0) {
             close(descriptor)
             descriptor = -1
