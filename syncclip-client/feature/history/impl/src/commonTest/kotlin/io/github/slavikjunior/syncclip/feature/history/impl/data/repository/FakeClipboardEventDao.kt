@@ -1,5 +1,6 @@
 package io.github.slavikjunior.syncclip.feature.history.impl.data.repository
 
+import io.github.slavikjunior.syncclip.core.database.ClipboardEntryBytes
 import io.github.slavikjunior.syncclip.core.database.ClipboardEventDao
 import io.github.slavikjunior.syncclip.core.database.ClipboardEventEntity
 import kotlinx.coroutines.flow.Flow
@@ -15,6 +16,12 @@ import kotlinx.coroutines.flow.map
  */
 internal class FakeClipboardEventDao(
     initial: List<ClipboardEventEntity> = emptyList(),
+    /**
+     * Связи категорий живут в [FakeCategoryDao], а удаление в Room одной
+     * транзакцией делает DAO записей. В тесте связка пробрасывается сюда,
+     * чтобы поведение совпадало с реальной БД.
+     */
+    private val onDeleteAssignments: suspend (List<String>) -> Unit = {},
 ) : ClipboardEventDao {
 
     private val events = MutableStateFlow(initial)
@@ -87,6 +94,14 @@ internal class FakeClipboardEventDao(
         val removed = ids.toSet()
         events.value = events.value.filterNot { it.id in removed }
     }
+
+    override suspend fun deleteAssignmentsForEvents(ids: List<String>) = onDeleteAssignments(ids)
+
+    override suspend fun oldestUnpinnedSizes(limit: Int): List<ClipboardEntryBytes> = events.value
+        .filterNot { it.isPinned }
+        .sortedBy { it.timestampMillis }
+        .take(limit)
+        .map { ClipboardEntryBytes(id = it.id, bytes = it.text.length.toLong()) }
 
     override suspend fun expiredUnpinnedIds(cutoffMillis: Long): List<String> = events.value
         .filterNot { it.isPinned }

@@ -1,5 +1,6 @@
 package io.github.slavikjunior.syncclip.core.archive
 
+import io.github.slavikjunior.syncclip.core.database.ClipboardEntryBytes
 import io.github.slavikjunior.syncclip.core.database.ClipboardEventDao
 import io.github.slavikjunior.syncclip.core.database.ClipboardEventEntity
 import io.github.slavikjunior.syncclip.shared.model.Device
@@ -143,6 +144,14 @@ private class InMemoryClipboardEventDao(
     override suspend fun deleteByIds(ids: List<String>) {
         rows.removeAll { it.id in ids }
     }
+
+    override suspend fun deleteAssignmentsForEvents(ids: List<String>) = Unit
+
+    override suspend fun oldestUnpinnedSizes(limit: Int): List<ClipboardEntryBytes> =
+        rows.filterNot { it.isPinned }
+            .sortedBy { it.timestampMillis }
+            .take(limit)
+            .map { ClipboardEntryBytes(id = it.id, bytes = it.text.length.toLong()) }
 
     override suspend fun expiredUnpinnedIds(cutoffMillis: Long): List<String> =
         rows.filterNot { it.isPinned }

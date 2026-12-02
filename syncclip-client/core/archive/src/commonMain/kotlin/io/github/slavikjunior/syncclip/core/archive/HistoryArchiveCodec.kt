@@ -148,13 +148,18 @@ public object HistoryArchiveCodec {
                     index++
                 }
 
-                char == '"' -> quoted = !quoted
-                !quoted && char == ',' -> {
+                quoted && char == '"' -> quoted = false
+                quoted -> field.append(char)
+                // Кавычка открывает поле только в его начале: внутри
+                // незакавыченного поля она литерал, иначе одинокая кавычка в
+                // тексте съедала бы весь остаток файла.
+                field.isEmpty() && char == '"' -> quoted = true
+                char == ',' -> {
                     row.add(field.toString())
                     field.clear()
                 }
 
-                !quoted && (char == '\n' || char == '\r') -> {
+                char == '\n' || char == '\r' -> {
                     // CRLF считаем одним переводом строки.
                     if (char == '\r' && content.getOrNull(index + 1) == '\n') index++
                     row.add(field.toString())
@@ -167,6 +172,8 @@ public object HistoryArchiveCodec {
             }
             index++
         }
+        // Незакрытая кавычка означает обрезанный архив, а не «поле до конца файла».
+        if (quoted) throw ArchiveFormatException(ArchiveError.INVALID_FORMAT)
         if (field.isNotEmpty() || row.isNotEmpty()) {
             row.add(field.toString())
             rows.add(row)

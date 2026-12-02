@@ -26,18 +26,14 @@ internal class RoomHistoryArchive(
     }
 
     override suspend fun import(entries: List<HistoryArchiveEntry>): ArchiveImportResult {
-        var imported = 0
-        var skipped = 0
-        entries.forEach { entry ->
-            // Дубль по id: повторный импорт того же файла не создаёт копий.
-            if (dao.findById(entry.id) != null) {
-                skipped++
-                return@forEach
-            }
-            dao.upsert(entry.toEntity())
-            imported++
-        }
-        return ArchiveImportResult(imported = imported, skipped = skipped)
+        if (entries.isEmpty()) return ArchiveImportResult(imported = 0, skipped = 0)
+        // Тот же лимит, что на экспорте: чужой файл не должен раздувать базу
+        // сверх ARCHIVE_ENTRY_LIMIT.
+        val candidates = entries.take(ARCHIVE_ENTRY_LIMIT)
+        // Дубль по id: повторный импорт того же файла не создаёт копий.
+        // Вставка идёт одной транзакцией — сбой не оставляет половину файла.
+        val imported = dao.importMissing(candidates.map { it.toEntity() })
+        return ArchiveImportResult(imported = imported, skipped = entries.size - imported)
     }
 
     private fun ClipboardEventEntity.toArchive(deviceName: String?): HistoryArchiveEntry =

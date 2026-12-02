@@ -13,6 +13,7 @@ import io.github.slavikjunior.syncclip.core.datastore.NotificationSettings
 import io.github.slavikjunior.syncclip.core.datastore.SecuritySettings
 import io.github.slavikjunior.syncclip.core.datastore.DeviceIdentity
 import io.github.slavikjunior.syncclip.core.datastore.DeviceIdentityStore
+import io.github.slavikjunior.syncclip.core.database.ClipboardEntryBytes
 import io.github.slavikjunior.syncclip.core.database.ClipboardEventDao
 import io.github.slavikjunior.syncclip.core.database.ClipboardEventEntity
 import io.github.slavikjunior.syncclip.feature.sync.impl.domain.model.IncomingClipboardAction
@@ -162,12 +163,22 @@ internal class FakeClipboardSettingsStore(
 /** История в памяти: проверяет, что именно записал конвейер. */
 internal class FakeHistoryWriter : ClipboardHistoryWriter {
 
-    data class Saved(val text: String, val timestampMillis: Long, val sourceDeviceId: String?)
+    data class Saved(
+        val text: String,
+        val timestampMillis: Long,
+        val sourceDeviceId: String?,
+        val eventId: String?,
+    )
 
     val saved: MutableList<Saved> = mutableListOf()
 
-    override suspend fun save(text: String, timestampMillis: Long, sourceDeviceId: String?) {
-        saved += Saved(text, timestampMillis, sourceDeviceId)
+    override suspend fun save(
+        text: String,
+        timestampMillis: Long,
+        sourceDeviceId: String?,
+        eventId: String?,
+    ) {
+        saved += Saved(text, timestampMillis, sourceDeviceId, eventId)
     }
 }
 
@@ -248,6 +259,14 @@ internal class FakeClipboardEventDao : ClipboardEventDao {
     override suspend fun deleteByIds(ids: List<String>) {
         entities.removeAll { it.id in ids }
     }
+
+    override suspend fun deleteAssignmentsForEvents(ids: List<String>) = Unit
+
+    override suspend fun oldestUnpinnedSizes(limit: Int): List<ClipboardEntryBytes> = entities
+        .filterNot { it.isPinned }
+        .sortedBy { it.timestampMillis }
+        .take(limit)
+        .map { ClipboardEntryBytes(id = it.id, bytes = it.text.length.toLong()) }
 
     override suspend fun expiredUnpinnedIds(cutoffMillis: Long): List<String> = entities
         .filter { !it.isPinned && it.timestampMillis < cutoffMillis }
