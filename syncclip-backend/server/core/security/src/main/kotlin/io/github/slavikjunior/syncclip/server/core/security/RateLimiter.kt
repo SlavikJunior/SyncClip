@@ -49,18 +49,29 @@ class KeyedRateLimiter(
     private val keyTtl: Duration = Duration.ofMinutes(10),
     private val clock: () -> Instant = Instant::now,
 ) {
-    private data class Entry(val bucket: TokenBucket, val createdAt: Instant)
+    private class Entry(
+        val bucket: TokenBucket,
+        val createdAt: Instant,
+        @Volatile var lastUsedAt: Instant,
+    )
 
     private val entries = java.util.concurrent.ConcurrentHashMap<String, Entry>()
 
     fun tryAcquire(key: String): Boolean {
         val safeCapacity = capacity.coerceAtLeast(1)
-        val entry = entries.computeIfAbsent(key) {
-            Entry(
-                TokenBucket(safeCapacity, safeCapacity / per.seconds.toDouble().coerceAtLeast(1.0)),
-                clock(),
-            )
-        }
+        val now = clock()
+        val entry =
+            entries.computeIfAbsent(key) {
+                Entry(
+                    TokenBucket(safeCapacity, safeCapacity / per.seconds.toDouble().coerceAtLeast(1.0)),
+                    now,
+                    now,
+                )
+            }
+        // Выметаем по времени последнего обращения: иначе активный ключ
+        // удаляется через keyTtl от создания и лимит фактически сбрасывается
+        // (10 приглашений в час превращались в ~60).
+        entry.lastUsedAt = now
         return entry.bucket.tryAcquire()
     }
 
@@ -69,9 +80,8 @@ class KeyedRateLimiter(
 
     fun sweep() {
         val threshold = clock().minus(keyTtl)
-        entries.entries.removeIf { it.value.createdAt.isBefore(threshold) }
+        entries.entries.removeIf { it.value.lastUsedAt.isBefore(threshold) }
     }
 
     fun size(): Int = entries.size
-
 }

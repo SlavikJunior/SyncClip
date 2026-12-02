@@ -45,6 +45,10 @@ class MaintenanceScheduler(
         if (job != null) return
         val intervalMillis = config.queue.cleanupIntervalSeconds.coerceAtLeast(1) * 1000
         job = scope.launch {
+            // Первый прогон — сразу: иначе просроченные пакеты и сессии ждут
+            // полный cleanupInterval после старта процесса.
+            runCatching { runOnce() }
+                .onFailure { logger.warn("maintenance cycle failed: {}", it.javaClass.simpleName) }
             while (isActive) {
                 delay(intervalMillis)
                 runCatching { runOnce() }

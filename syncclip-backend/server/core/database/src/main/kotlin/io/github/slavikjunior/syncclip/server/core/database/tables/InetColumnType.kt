@@ -34,5 +34,5 @@ internal object InetColumnType : ColumnType<String>() {
             this.value = value
         }
 
-    override fun nonNullValueToString(value: String): String = "'$value'"
+    override fun nonNullValueToString(value: String): String = "'${value.replace("'", "''")}'"
 }

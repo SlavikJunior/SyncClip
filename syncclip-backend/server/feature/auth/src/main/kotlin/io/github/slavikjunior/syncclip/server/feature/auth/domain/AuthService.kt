@@ -14,13 +14,13 @@ import io.github.slavikjunior.syncclip.server.core.database.repository.Repositor
 import io.github.slavikjunior.syncclip.server.core.database.repository.Repositories.findDeviceById
 import io.github.slavikjunior.syncclip.server.core.database.repository.Repositories.findUserByEmail
 import io.github.slavikjunior.syncclip.server.core.database.repository.Repositories.findUserByFirebaseUid
-import io.github.slavikjunior.syncclip.server.core.database.repository.Repositories.insertFirebaseUser
-import io.github.slavikjunior.syncclip.server.core.database.repository.Repositories.linkFirebaseUid
 import io.github.slavikjunior.syncclip.server.core.database.repository.Repositories.insertAuthAttempt
 import io.github.slavikjunior.syncclip.server.core.database.repository.Repositories.insertDevice
+import io.github.slavikjunior.syncclip.server.core.database.repository.Repositories.insertFirebaseUser
 import io.github.slavikjunior.syncclip.server.core.database.repository.Repositories.insertUser
 import io.github.slavikjunior.syncclip.server.core.database.repository.Repositories.lastFailedAttemptAt
 import io.github.slavikjunior.syncclip.server.core.database.repository.Repositories.lastSuccessfulAttemptAt
+import io.github.slavikjunior.syncclip.server.core.database.repository.Repositories.linkFirebaseUid
 import io.github.slavikjunior.syncclip.server.core.database.repository.Repositories.listDevicesByUser
 import io.github.slavikjunior.syncclip.server.core.database.repository.Repositories.lockUserDevices
 import io.github.slavikjunior.syncclip.server.core.database.repository.Repositories.revokeActiveRefreshForDevice
@@ -31,6 +31,8 @@ import io.github.slavikjunior.syncclip.server.core.push.PushMessage
 import io.github.slavikjunior.syncclip.server.core.push.PushNotifier
 import io.github.slavikjunior.syncclip.server.core.security.AuditHasher
 import io.github.slavikjunior.syncclip.server.core.security.PasswordHasher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.jetbrains.exposed.v1.jdbc.JdbcTransaction
 import java.time.Duration
 import java.time.Instant
@@ -53,13 +55,16 @@ class AuthService(
     private val metrics: io.github.slavikjunior.syncclip.server.contracts.metrics.MetricsSink =
         io.github.slavikjunior.syncclip.server.contracts.metrics.NoopMetricsSink,
 ) {
-
     /** Хеш-пустышка для выравнивания времени ответа при неизвестном email (§7.2). */
     private val dummyHash: String by lazy { hasher.hash("syncclip-dummy-password") }
 
-    suspend fun register(command: RegisterCommand, meta: RequestMeta): AuthSession {
+    suspend fun register(
+        command: RegisterCommand,
+        meta: RequestMeta,
+    ): AuthSession {
         val now = clock()
-        val passwordHash = hasher.hash(command.password)
+        // 600k итераций PBKDF2 — на CPU-пуле, а не на потоке обработки запроса.
+        val passwordHash = withContext(Dispatchers.Default) { hasher.hash(command.password) }
         return tx(databaseFactory.database) {
             if (findUserByEmail(command.email) != null) {
                 throw ConflictException(ErrorCode.EMAIL_ALREADY_REGISTERED)
@@ -69,24 +74,26 @@ class AuthService(
                 throw ConflictException(ErrorCode.EMAIL_ALREADY_REGISTERED)
             }
             lockUserDevices(userId)
-            val deviceInserted = insertDevice(
-                id = command.deviceId,
-                userId = userId,
-                name = command.deviceName,
-                osType = command.osType.wire,
-                icon = DeviceIcon.defaultFor(command.osType).wire,
-                deviceType = PERMANENT,
-                expiresAt = null,
-                now = now,
-            )
+            val deviceInserted =
+                insertDevice(
+                    id = command.deviceId,
+                    userId = userId,
+                    name = command.deviceName,
+                    osType = command.osType.wire,
+                    icon = DeviceIcon.defaultFor(command.osType).wire,
+                    deviceType = PERMANENT,
+                    expiresAt = null,
+                    now = now,
+                )
             if (!deviceInserted) throw ConflictException(ErrorCode.DEVICE_ID_CONFLICT)
-            val tokens = tokenStore.issue(
-                tx = this,
-                userId = userId,
-                deviceId = command.deviceId,
-                tokenVersion = 0,
-                now = now,
-            )
+            val tokens =
+                tokenStore.issue(
+                    tx = this,
+                    userId = userId,
+                    deviceId = command.deviceId,
+                    tokenVersion = 0,
+                    now = now,
+                )
             insertAuthAttempt(
                 id = UuidV7.newString(),
                 userId = userId,
@@ -104,11 +111,14 @@ class AuthService(
         }
     }
 
-    suspend fun login(command: LoginCommand, meta: RequestMeta): AuthSession {
+    suspend fun login(
+        command: LoginCommand,
+        meta: RequestMeta,
+    ): AuthSession {
         val user = tx(databaseFactory.database) { findUserByEmail(command.email) }
         if (user == null) {
             // Dummy-verify выравнивает время ответа и не раскрывает существование аккаунта.
-            hasher.verify(command.password, dummyHash)
+            withContext(Dispatchers.Default) { hasher.verify(command.password, dummyHash) }
             metrics.increment("syncclip_auth_failures_total", mapOf("code" to ErrorCode.INVALID_CREDENTIALS.restCode))
             tx(databaseFactory.database) {
                 insertAuthAttempt(
@@ -135,27 +145,28 @@ class AuthService(
             throw UnauthorizedException(ErrorCode.INVALID_CREDENTIALS)
         }
 
-        if (!hasher.verify(command.password, user.passwordHash)) {
+        if (!withContext(Dispatchers.Default) { hasher.verify(command.password, user.passwordHash) }) {
             val lockout = config.security.loginLockout
-            val failures = tx(databaseFactory.database) {
-                insertAuthAttempt(
-                    id = UuidV7.newString(),
-                    userId = user.id,
-                    deviceId = null,
-                    emailHash = null,
-                    ipAddress = meta.ip,
-                    userAgent = meta.userAgent,
-                    deviceModel = meta.deviceModel,
-                    kind = AttemptKind.LOGIN,
-                    success = false,
-                    at = now,
-                )
-                if (lockout.enabled) {
-                    countRecentFailures(user.id, now)
-                } else {
-                    0
+            val failures =
+                tx(databaseFactory.database) {
+                    insertAuthAttempt(
+                        id = UuidV7.newString(),
+                        userId = user.id,
+                        deviceId = null,
+                        emailHash = null,
+                        ipAddress = meta.ip,
+                        userAgent = meta.userAgent,
+                        deviceModel = meta.deviceModel,
+                        kind = AttemptKind.LOGIN,
+                        success = false,
+                        at = now,
+                    )
+                    if (lockout.enabled) {
+                        countRecentFailures(user.id, now)
+                    } else {
+                        0
+                    }
                 }
-            }
             if (lockout.enabled && failures >= lockout.failures) {
                 metrics.increment(
                     "syncclip_auth_failures_total",
@@ -168,81 +179,86 @@ class AuthService(
         }
 
         // Хеширование вне транзакции: 600k итераций не должны держать соединение.
-        val upgradedHash = if (hasher.needsRehash(user.passwordHash)) {
-            hasher.hash(command.password)
-        } else {
-            null
-        }
-
-        val outcome = tx(databaseFactory.database) {
-            val existing = findDeviceById(user.id, command.deviceId)
-            var newDevice = false
-            if (existing != null) {
-                updateDeviceProfile(
-                    userId = user.id,
-                    deviceId = command.deviceId,
-                    name = command.deviceName,
-                    icon = DeviceIcon.defaultFor(command.osType).wire,
-                    // Переустановка/смена ОС должны обновлять профиль (FUNC-08).
-                    osType = command.osType.wire,
-                    now = now,
-                )
+        val upgradedHash =
+            if (hasher.needsRehash(user.passwordHash)) {
+                withContext(Dispatchers.Default) { hasher.hash(command.password) }
             } else {
-                lockUserDevices(user.id)
-                if (countPermanentDevices(user.id) >= config.security.deviceLimitFree) {
-                    throw ForbiddenException(
-                        ErrorCode.DEVICE_LIMIT_EXCEEDED,
-                        details = removableDevices(user.id),
-                    )
-                }
-                val deviceInserted = insertDevice(
-                    id = command.deviceId,
-                    userId = user.id,
-                    name = command.deviceName,
-                    osType = command.osType.wire,
-                    icon = DeviceIcon.defaultFor(command.osType).wire,
-                    deviceType = PERMANENT,
-                    expiresAt = null,
-                    now = now,
-                )
-                if (!deviceInserted) throw ConflictException(ErrorCode.DEVICE_ID_CONFLICT)
-                newDevice = true
+                null
             }
-            val device = checkNotNull(findDeviceById(user.id, command.deviceId)) { "device vanished after upsert" }
-            if (upgradedHash != null) updateUserPasswordHash(user.id, upgradedHash, hasher.algorithm)
-            // Одна активная сессия на устройство: прежние семейства гасятся.
-            revokeActiveRefreshForDevice(user.id, device.id, RefreshReasons.SUPERSEDED, now)
-            val tokens = tokenStore.issue(
-                tx = this,
-                userId = user.id,
-                deviceId = device.id,
-                tokenVersion = device.tokenVersion,
-                now = now,
-            )
-            insertAuthAttempt(
-                id = UuidV7.newString(),
-                userId = user.id,
-                deviceId = device.id,
-                emailHash = null,
-                ipAddress = meta.ip,
-                userAgent = meta.userAgent,
-                deviceModel = meta.deviceModel,
-                kind = AttemptKind.LOGIN,
-                success = true,
-                at = now,
-            )
-            Triple(AuthSession(user.id, tokens, device), newDevice, device.name)
-        }
+
+        val outcome =
+            tx(databaseFactory.database) {
+                val existing = findDeviceById(user.id, command.deviceId)
+                var newDevice = false
+                if (existing != null) {
+                    updateDeviceProfile(
+                        userId = user.id,
+                        deviceId = command.deviceId,
+                        name = command.deviceName,
+                        icon = DeviceIcon.defaultFor(command.osType).wire,
+                        // Переустановка/смена ОС должны обновлять профиль (FUNC-08).
+                        osType = command.osType.wire,
+                        now = now,
+                    )
+                } else {
+                    lockUserDevices(user.id)
+                    if (countPermanentDevices(user.id) >= config.security.deviceLimitFree) {
+                        throw ForbiddenException(
+                            ErrorCode.DEVICE_LIMIT_EXCEEDED,
+                            details = removableDevices(user.id),
+                        )
+                    }
+                    val deviceInserted =
+                        insertDevice(
+                            id = command.deviceId,
+                            userId = user.id,
+                            name = command.deviceName,
+                            osType = command.osType.wire,
+                            icon = DeviceIcon.defaultFor(command.osType).wire,
+                            deviceType = PERMANENT,
+                            expiresAt = null,
+                            now = now,
+                        )
+                    if (!deviceInserted) throw ConflictException(ErrorCode.DEVICE_ID_CONFLICT)
+                    newDevice = true
+                }
+                val device = checkNotNull(findDeviceById(user.id, command.deviceId)) { "device vanished after upsert" }
+                if (upgradedHash != null) updateUserPasswordHash(user.id, upgradedHash, hasher.algorithm)
+                // Одна активная сессия на устройство: прежние семейства гасятся.
+                revokeActiveRefreshForDevice(user.id, device.id, RefreshReasons.SUPERSEDED, now)
+                val tokens =
+                    tokenStore.issue(
+                        tx = this,
+                        userId = user.id,
+                        deviceId = device.id,
+                        tokenVersion = device.tokenVersion,
+                        now = now,
+                    )
+                insertAuthAttempt(
+                    id = UuidV7.newString(),
+                    userId = user.id,
+                    deviceId = device.id,
+                    emailHash = null,
+                    ipAddress = meta.ip,
+                    userAgent = meta.userAgent,
+                    deviceModel = meta.deviceModel,
+                    kind = AttemptKind.LOGIN,
+                    success = true,
+                    at = now,
+                )
+                Triple(AuthSession(user.id, tokens, device), newDevice, device.name)
+            }
 
         if (outcome.second) {
             pushNotifier.notifyUser(
                 userId = user.id,
-                message = PushMessage(
-                    title = "SyncClip",
-                    body = "Новое устройство: ${outcome.third}",
-                    data = mapOf("type" to "new_device", "deviceId" to command.deviceId),
-                    collapseKey = "new_device",
-                ),
+                message =
+                    PushMessage(
+                        title = "SyncClip",
+                        body = "Новое устройство: ${outcome.third}",
+                        data = mapOf("type" to "new_device", "deviceId" to command.deviceId),
+                        collapseKey = "new_device",
+                    ),
                 exceptDeviceId = command.deviceId,
             )
         }
@@ -263,103 +279,120 @@ class AuthService(
             throw ForbiddenException(ErrorCode.EMAIL_NOT_VERIFIED)
         }
         val now = clock()
-        val outcome = tx(databaseFactory.database) {
-            var user = findUserByFirebaseUid(identity.uid)
-            if (user == null) {
-                val byEmail = findUserByEmail(identity.email)
-                user = when {
-                    byEmail == null -> {
-                        val newUserId = UuidV7.newString()
-                        if (insertFirebaseUser(newUserId, identity.email, identity.uid, now)) {
-                            findUserByFirebaseUid(identity.uid)
-                        } else {
-                            // Гонка: параллельный запрос уже создал/привязал аккаунт.
-                            findUserByFirebaseUid(identity.uid) ?: findUserByEmail(identity.email)
+        val outcome =
+            tx(databaseFactory.database) {
+                var user = findUserByFirebaseUid(identity.uid)
+                if (user == null) {
+                    val byEmail = findUserByEmail(identity.email)
+                    user =
+                        when {
+                            byEmail == null -> {
+                                val newUserId = UuidV7.newString()
+                                if (insertFirebaseUser(newUserId, identity.email, identity.uid, now)) {
+                                    findUserByFirebaseUid(identity.uid)
+                                } else {
+                                    // Гонка: параллельный запрос уже создал/привязал аккаунт.
+                                    findUserByFirebaseUid(identity.uid) ?: findUserByEmail(identity.email)
+                                }
+                            }
+
+                            byEmail.firebaseUid != null && byEmail.firebaseUid != identity.uid -> {
+                                throw ConflictException(ErrorCode.EMAIL_ALREADY_REGISTERED)
+                            }
+
+                            byEmail.firebaseUid == null -> {
+                                // Привязка Firebase к парольному аккаунту по email — это
+                                // передача владения аккаунтом. Флаг
+                                // firebaseRequireVerifiedEmail касается только входа;
+                                // для привязки verified email обязателен всегда, иначе
+                                // любой, кто завёл адрес в Firebase, получает чужую историю.
+                                if (!identity.emailVerified) {
+                                    throw ForbiddenException(ErrorCode.EMAIL_NOT_VERIFIED)
+                                }
+                                if (linkFirebaseUid(byEmail.id, identity.uid)) {
+                                    findUserByEmail(identity.email)
+                                } else {
+                                    findUserByFirebaseUid(identity.uid)
+                                }
+                            }
+
+                            else -> {
+                                byEmail
+                            }
                         }
-                    }
-
-                    byEmail.firebaseUid != null && byEmail.firebaseUid != identity.uid ->
-                        throw ConflictException(ErrorCode.EMAIL_ALREADY_REGISTERED)
-
-                    byEmail.firebaseUid == null -> {
-                        if (linkFirebaseUid(byEmail.id, identity.uid)) {
-                            findUserByEmail(identity.email)
-                        } else {
-                            findUserByFirebaseUid(identity.uid)
-                        }
-                    }
-
-                    else -> byEmail
                 }
-            }
-            val account = user ?: throw UnauthorizedException(ErrorCode.FIREBASE_TOKEN_INVALID)
-            val existing = findDeviceById(account.id, command.deviceId)
-            var newDevice = false
-            if (existing != null) {
-                updateDeviceProfile(
-                    userId = account.id,
-                    deviceId = command.deviceId,
-                    name = command.deviceName,
-                    icon = DeviceIcon.defaultFor(command.osType).wire,
-                    osType = command.osType.wire,
-                    now = now,
-                )
-            } else {
-                lockUserDevices(account.id)
-                if (countPermanentDevices(account.id) >= config.security.deviceLimitFree) {
-                    throw ForbiddenException(
-                        ErrorCode.DEVICE_LIMIT_EXCEEDED,
-                        details = removableDevices(account.id),
+                val account = user ?: throw UnauthorizedException(ErrorCode.FIREBASE_TOKEN_INVALID)
+                val existing = findDeviceById(account.id, command.deviceId)
+                var newDevice = false
+                if (existing != null) {
+                    updateDeviceProfile(
+                        userId = account.id,
+                        deviceId = command.deviceId,
+                        name = command.deviceName,
+                        icon = DeviceIcon.defaultFor(command.osType).wire,
+                        osType = command.osType.wire,
+                        now = now,
                     )
+                } else {
+                    lockUserDevices(account.id)
+                    if (countPermanentDevices(account.id) >= config.security.deviceLimitFree) {
+                        throw ForbiddenException(
+                            ErrorCode.DEVICE_LIMIT_EXCEEDED,
+                            details = removableDevices(account.id),
+                        )
+                    }
+                    val inserted =
+                        insertDevice(
+                            id = command.deviceId,
+                            userId = account.id,
+                            name = command.deviceName,
+                            osType = command.osType.wire,
+                            icon = DeviceIcon.defaultFor(command.osType).wire,
+                            deviceType = PERMANENT,
+                            expiresAt = null,
+                            now = now,
+                        )
+                    if (!inserted) throw ConflictException(ErrorCode.DEVICE_ID_CONFLICT)
+                    newDevice = true
                 }
-                val inserted = insertDevice(
-                    id = command.deviceId,
+                val device =
+                    checkNotNull(findDeviceById(account.id, command.deviceId)) {
+                        "device vanished after firebase upsert"
+                    }
+                revokeActiveRefreshForDevice(account.id, device.id, RefreshReasons.SUPERSEDED, now)
+                val tokens =
+                    tokenStore.issue(
+                        tx = this,
+                        userId = account.id,
+                        deviceId = device.id,
+                        tokenVersion = device.tokenVersion,
+                        now = now,
+                    )
+                insertAuthAttempt(
+                    id = UuidV7.newString(),
                     userId = account.id,
-                    name = command.deviceName,
-                    osType = command.osType.wire,
-                    icon = DeviceIcon.defaultFor(command.osType).wire,
-                    deviceType = PERMANENT,
-                    expiresAt = null,
-                    now = now,
+                    deviceId = device.id,
+                    emailHash = null,
+                    ipAddress = meta.ip,
+                    userAgent = meta.userAgent,
+                    deviceModel = meta.deviceModel,
+                    kind = AttemptKind.LOGIN,
+                    success = true,
+                    at = now,
                 )
-                if (!inserted) throw ConflictException(ErrorCode.DEVICE_ID_CONFLICT)
-                newDevice = true
+                Triple(AuthSession(account.id, tokens, device), newDevice, device.name)
             }
-            val device = checkNotNull(findDeviceById(account.id, command.deviceId)) {
-                "device vanished after firebase upsert"
-            }
-            revokeActiveRefreshForDevice(account.id, device.id, RefreshReasons.SUPERSEDED, now)
-            val tokens = tokenStore.issue(
-                tx = this,
-                userId = account.id,
-                deviceId = device.id,
-                tokenVersion = device.tokenVersion,
-                now = now,
-            )
-            insertAuthAttempt(
-                id = UuidV7.newString(),
-                userId = account.id,
-                deviceId = device.id,
-                emailHash = null,
-                ipAddress = meta.ip,
-                userAgent = meta.userAgent,
-                deviceModel = meta.deviceModel,
-                kind = AttemptKind.LOGIN,
-                success = true,
-                at = now,
-            )
-            Triple(AuthSession(account.id, tokens, device), newDevice, device.name)
-        }
 
         if (outcome.second) {
             pushNotifier.notifyUser(
                 userId = outcome.first.userId,
-                message = PushMessage(
-                    title = "SyncClip",
-                    body = "Новое устройство: ${outcome.third}",
-                    data = mapOf("type" to "new_device", "deviceId" to command.deviceId),
-                    collapseKey = "new_device",
-                ),
+                message =
+                    PushMessage(
+                        title = "SyncClip",
+                        body = "Новое устройство: ${outcome.third}",
+                        data = mapOf("type" to "new_device", "deviceId" to command.deviceId),
+                        collapseKey = "new_device",
+                    ),
                 exceptDeviceId = command.deviceId,
             )
         }
@@ -367,7 +400,10 @@ class AuthService(
     }
 
     /** Сколько секунд осталось до конца active login-lock; `null` — не заблокирован. */
-    private suspend fun loginLockRetryAfter(userId: String, now: Instant): Long? {
+    private suspend fun loginLockRetryAfter(
+        userId: String,
+        now: Instant,
+    ): Long? {
         val lockout = config.security.loginLockout
         if (!lockout.enabled) return null
         return tx(databaseFactory.database) {
@@ -381,7 +417,10 @@ class AuthService(
         }
     }
 
-    private fun JdbcTransaction.countRecentFailures(userId: String, now: Instant): Int {
+    private fun JdbcTransaction.countRecentFailures(
+        userId: String,
+        now: Instant,
+    ): Int {
         val lockout = config.security.loginLockout
         val windowStart = now.minus(Duration.ofMinutes(lockout.windowMinutes))
         val since = lastSuccessfulAttemptAt(userId, AttemptKind.LOGIN, windowStart) ?: windowStart
@@ -389,10 +428,11 @@ class AuthService(
     }
 
     private fun JdbcTransaction.removableDevices(userId: String): Map<String, String> {
-        val ids = listDevicesByUser(userId)
-            .filterNot { it.isGuest }
-            .take(config.security.deviceLimitFree)
-            .joinToString(",") { it.id }
+        val ids =
+            listDevicesByUser(userId)
+                .filterNot { it.isGuest }
+                .take(config.security.deviceLimitFree)
+                .joinToString(",") { it.id }
         return if (ids.isEmpty()) emptyMap() else mapOf("removableDevices" to ids)
     }
 
