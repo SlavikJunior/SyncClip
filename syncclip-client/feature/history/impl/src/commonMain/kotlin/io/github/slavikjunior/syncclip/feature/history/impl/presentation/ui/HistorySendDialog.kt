@@ -33,6 +33,7 @@ import org.jetbrains.compose.resources.stringResource
 import syncclip.feature.history.impl.generated.resources.Res
 import syncclip.feature.history.impl.generated.resources.history_send_cancel
 import syncclip.feature.history.impl.generated.resources.history_send_confirm
+import syncclip.feature.history.impl.generated.resources.history_send_entry_hint
 import syncclip.feature.history.impl.generated.resources.history_send_hint
 import syncclip.feature.history.impl.generated.resources.history_send_title
 
@@ -59,7 +60,13 @@ internal fun HistorySendDialog(
                 verticalArrangement = Arrangement.spacedBy(SyncClipSpacing.xs),
             ) {
                 Text(
-                    text = stringResource(Res.string.history_send_hint),
+                    text = stringResource(
+                        if (state.sendsEntry) {
+                            Res.string.history_send_entry_hint
+                        } else {
+                            Res.string.history_send_hint
+                        },
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

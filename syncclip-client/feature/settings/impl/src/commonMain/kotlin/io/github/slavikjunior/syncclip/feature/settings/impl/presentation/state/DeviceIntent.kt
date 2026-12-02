@@ -17,6 +17,13 @@ internal sealed interface DeviceIntent {
 
     data object Save : DeviceIntent
 
+    /** FR-5.4: открыть подтверждение удаления устройства. */
+    data class OpenRemoveDevice(val deviceId: String) : DeviceIntent
+
+    data object ConfirmRemoveDevice : DeviceIntent
+
+    data object DismissRemoveDevice : DeviceIntent
+
     data object DismissDialog : DeviceIntent
 
     data object DismissError : DeviceIntent

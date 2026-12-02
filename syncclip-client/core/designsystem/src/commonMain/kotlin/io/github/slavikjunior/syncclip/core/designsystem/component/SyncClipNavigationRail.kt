@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -123,7 +124,10 @@ private fun RailItem(
             text = item.label,
             style = MaterialTheme.typography.labelSmall,
             color = contentColor,
-            maxLines = 1,
+            // «Синхронизация» в 72dp не влезает в строку: две строки читаются
+            // лучше обрезки «Синхрониз…».
+            maxLines = 2,
+            textAlign = TextAlign.Center,
             overflow = TextOverflow.Ellipsis,
         )
     }

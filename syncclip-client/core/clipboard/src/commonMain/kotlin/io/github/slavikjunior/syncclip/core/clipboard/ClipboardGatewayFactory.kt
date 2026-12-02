@@ -13,11 +13,13 @@ public fun createClipboardGateway(
     clock: EpochClock = EpochClock.System,
     echoWindowMillis: Long = DEFAULT_ECHO_WINDOW_MILLIS,
     maxTextBytes: Int = ClipboardLimits.MAX_TEXT_BYTES,
+    duplicateWindowMillis: Long = DEFAULT_DUPLICATE_WINDOW_MILLIS,
 ): ClipboardGateway = ObservedClipboardGateway(
     systemClipboard = systemClipboard,
     clock = clock,
     echoWindowMillis = echoWindowMillis,
     maxTextBytes = maxTextBytes,
+    duplicateWindowMillis = duplicateWindowMillis,
 )
 
 /** Создаёт платформенный буфер; [platformContext] нужен только Android. */

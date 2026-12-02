@@ -153,6 +153,9 @@ internal class SyncRuntimeResilienceTest {
         var starts = 0
         var active = false
 
+        override val lanPeerCount: kotlinx.coroutines.flow.StateFlow<Int> =
+            kotlinx.coroutines.flow.MutableStateFlow(0)
+
         override suspend fun run() {
             starts++
             active = true

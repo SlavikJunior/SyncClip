@@ -8,7 +8,7 @@ plugins {
 }
 
 group = "io.github.slavikjunior.syncclip"
-version = "0.1.0"
+version = "1.1.0"
 
 kotlin {
     jvmToolchain(21)
@@ -24,7 +24,7 @@ compose.desktop {
             modules("jdk.unsupported")
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "SyncClip"
-            packageVersion = "1.0.0"
+            packageVersion = "1.1.0"
         }
     }
 }

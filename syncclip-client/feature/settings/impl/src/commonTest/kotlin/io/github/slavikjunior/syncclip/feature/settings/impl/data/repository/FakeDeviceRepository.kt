@@ -14,6 +14,12 @@ internal class FakeDeviceRepository(
     var loadCalls: Int = 0
         private set
 
+    /** FR-5.4: устройства, удаление которых запросили, в порядке вызовов. */
+    val deletedIds: MutableList<String> = mutableListOf()
+
+    /** Результат удаления; тест может подменить его на ошибку сети. */
+    var deleteResult: Result<Unit> = Result.success(Unit)
+
     fun respondWith(result: Result<List<DeviceItem>>) {
         response = result
     }
@@ -28,6 +34,11 @@ internal class FakeDeviceRepository(
         name: String?,
         icon: DeviceKind?,
     ): Result<DeviceItem> = error("в тесте не используется")
+
+    override suspend fun deleteDevice(id: String): Result<Unit> {
+        deletedIds += id
+        return deleteResult
+    }
 
     override suspend fun flushPending(): Int = 0
 

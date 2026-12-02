@@ -12,6 +12,9 @@ internal interface DeviceRepository {
         icon: DeviceKind?,
     ): Result<DeviceItem>
 
+    /** FR-5.4: удалить устройство из аккаунта (отзывает его сессии). */
+    suspend fun deleteDevice(id: String): Result<Unit>
+
     /** Повторная отправка отложенных изменений после восстановления сети. */
     suspend fun flushPending(): Int
     fun observePendingCount(): Flow<Int>

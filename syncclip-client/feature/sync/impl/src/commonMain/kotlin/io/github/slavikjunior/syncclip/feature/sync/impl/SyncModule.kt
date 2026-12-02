@@ -132,6 +132,7 @@ val syncModule = module {
             cipher = get(),
             clock = EpochClock.System,
             sessionRefresher = getOrNull(),
+            sessionStore = get(),
         )
     }
     single<SyncTransportStarter> { get<SyncTransport>() }
@@ -156,12 +157,13 @@ val syncModule = module {
     factory {
         SyncStatusViewModel(
             captures = get(),
-            packets = get(),
             settings = get(),
             starter = get(),
             deviceDirectory = getOrNull<DeviceDirectory>(),
             // FR-2.3: экран синхронизации показывает OFFLINE/SUSPENDED.
             connection = get<SyncTransport>().connectionStatus,
+            // «В LAN» — именно живые пиры, а не размер каталога устройств.
+            lanPeerCount = get<LanSyncTransport>().lanPeerCount,
         )
     }
 }

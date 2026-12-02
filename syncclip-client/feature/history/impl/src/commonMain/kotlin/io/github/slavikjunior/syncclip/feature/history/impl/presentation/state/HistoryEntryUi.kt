@@ -30,7 +30,17 @@ internal data class SendDialogUiState(
     val selectedIds: Set<String> = emptySet(),
     val isLoading: Boolean = false,
     val isSending: Boolean = false,
+    /**
+     * Текст записи, выбранной в истории. `null` — отправляем текущий буфер
+     * обмена. Снимок текста берётся при открытии диалога: пока пользователь
+     * выбирает устройства, буфер может смениться.
+     */
+    val text: String? = null,
 ) {
     val canSend: Boolean
         get() = selectedIds.isNotEmpty() && !isSending && !isLoading
+
+    /** Отправляется запись из истории, а не буфер обмена. */
+    val sendsEntry: Boolean
+        get() = text != null
 }

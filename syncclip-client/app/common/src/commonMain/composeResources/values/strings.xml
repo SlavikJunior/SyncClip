@@ -16,6 +16,7 @@
     <string name="tray_exit">Quit SyncClip</string>
     <string name="tray_status_online">SyncClip — online</string>
     <string name="tray_status_offline">SyncClip — offline</string>
+    <string name="window_paused">sync paused</string>
     <string name="e2ee_locked">Input is locked. Try again in %1$s</string>
     <string name="e2ee_attempts_left">Attempts left: %1$d</string>
     <string name="lock_title">SyncClip is locked</string>

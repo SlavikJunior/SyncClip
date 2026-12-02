@@ -84,6 +84,19 @@ internal class HistoryFavoritesAndSendTest {
         }
 
     @Test
+    fun `deleting a pinned entry explains why nothing happened`() = runTest(dispatcher) {
+        val repository = MutableHistoryRepository(listOf(entry.copy(isPinned = true)))
+        val viewModel = HistoryViewModel(repository = repository, deviceDirectory = null)
+        advanceUntilIdle()
+
+        viewModel.handleIntent(HistoryIntent.Delete("e-1"))
+        advanceUntilIdle()
+
+        // Запись осталась, но пользователь получил объяснение, а не тишину.
+        assertEquals(listOf("e-1"), viewModel.state.value.entries.map { it.id })
+    }
+
+    @Test
     fun `double tap copies the text into the system clipboard`() = runTest(dispatcher) {
         val gateway = FakeClipboardGateway(current = "old")
         val viewModel = HistoryViewModel(
@@ -116,7 +129,7 @@ internal class HistoryFavoritesAndSendTest {
         )
         advanceUntilIdle()
 
-        viewModel.handleIntent(HistoryIntent.OpenSendTargets)
+        viewModel.handleIntent(HistoryIntent.OpenSendTargets())
         advanceUntilIdle()
 
         val dialog = viewModel.state.value.sendDialog
@@ -135,7 +148,7 @@ internal class HistoryFavoritesAndSendTest {
             sender = sender,
         )
         advanceUntilIdle()
-        viewModel.handleIntent(HistoryIntent.OpenSendTargets)
+        viewModel.handleIntent(HistoryIntent.OpenSendTargets())
         advanceUntilIdle()
 
         viewModel.handleIntent(HistoryIntent.ConfirmSend)
@@ -143,6 +156,26 @@ internal class HistoryFavoritesAndSendTest {
 
         assertEquals(listOf("clipboard text" to listOf("phone")), sender.sent)
         assertEquals(null, viewModel.state.value.sendDialog)
+    }
+
+    @Test
+    fun `sending a selected entry sends that entry instead of the clipboard`() = runTest(dispatcher) {
+        val sender = FakeSender()
+        val viewModel = HistoryViewModel(
+            repository = MutableHistoryRepository(listOf(entry)),
+            deviceDirectory = FakeDeviceDirectory(listOf(device("this", true), device("phone"))),
+            gateway = FakeClipboardGateway(current = "clipboard text"),
+            sender = sender,
+        )
+        advanceUntilIdle()
+
+        viewModel.handleIntent(HistoryIntent.OpenSendTargets(entryId = "e-1"))
+        advanceUntilIdle()
+        viewModel.handleIntent(HistoryIntent.ConfirmSend)
+        advanceUntilIdle()
+
+        // Буфер мог смениться, пока выбирали устройства: шлём снимок записи.
+        assertEquals(listOf("hello" to listOf("phone")), sender.sent)
     }
 
     @Test
@@ -154,7 +187,7 @@ internal class HistoryFavoritesAndSendTest {
             sender = FakeSender(result = TargetedSendResult.Offline),
         )
         advanceUntilIdle()
-        viewModel.handleIntent(HistoryIntent.OpenSendTargets)
+        viewModel.handleIntent(HistoryIntent.OpenSendTargets())
         advanceUntilIdle()
         viewModel.handleIntent(HistoryIntent.ConfirmSend)
         advanceUntilIdle()

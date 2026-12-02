@@ -40,6 +40,7 @@
     <string name="history_unfavorite">Убрать из избранного</string>
     <string name="history_pin_swipe">Закрепить</string>
     <string name="history_unpin_swipe">Открепить</string>
+    <string name="history_unpin_first">Сначала открепите запись: закреплённые не удаляются</string>
     <string name="history_delete">Удалить</string>
     <string name="history_undo">Запись удалена</string>
     <string name="history_undo_action">Отменить</string>
@@ -48,6 +49,7 @@
     <string name="history_send">Отправить на устройство</string>
     <string name="history_send_title">Отправить на устройства</string>
     <string name="history_send_hint">Текущий буфер уйдёт только выбранным устройствам</string>
+    <string name="history_send_entry_hint">Выбранная запись уйдёт только выбранным устройствам</string>
     <string name="history_send_confirm">Отправить</string>
     <string name="history_send_cancel">Отмена</string>
     <string name="history_sent">Отправлено</string>

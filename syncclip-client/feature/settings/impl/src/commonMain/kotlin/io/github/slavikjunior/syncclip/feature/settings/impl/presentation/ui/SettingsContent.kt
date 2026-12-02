@@ -27,6 +27,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -65,6 +66,9 @@ import io.github.slavikjunior.syncclip.feature.settings.impl.presentation.state.
 import io.github.slavikjunior.syncclip.feature.settings.impl.presentation.state.DeviceManagementUiState
 import org.jetbrains.compose.resources.stringResource
 import syncclip.feature.settings.impl.generated.resources.Res
+import syncclip.feature.settings.impl.generated.resources.settings_remove
+import syncclip.feature.settings.impl.generated.resources.settings_remove_device
+import syncclip.feature.settings.impl.generated.resources.settings_remove_device_hint
 import syncclip.feature.settings.impl.generated.resources.settings_appearance
 import syncclip.feature.settings.impl.generated.resources.settings_analytics
 import syncclip.feature.settings.impl.generated.resources.settings_archive
@@ -281,6 +285,28 @@ internal fun SettingsContent(
                                         onClick = {
                                             onIntent(DeviceIntent.OpenRename(device.id))
                                         },
+                                        trailing = if (device.isCurrent) {
+                                            null
+                                        } else {
+                                            {
+                                                IconButton(
+                                                    onClick = {
+                                                        onIntent(
+                                                            DeviceIntent.OpenRemoveDevice(device.id),
+                                                        )
+                                                    },
+                                                ) {
+                                                    SyncClipIcon(
+                                                        kind = SyncClipIconKind.DELETE,
+                                                        contentDescription = stringResource(
+                                                            Res.string.settings_remove_device,
+                                                        ),
+                                                        tint = scheme.onSurfaceVariant,
+                                                        size = 18.dp,
+                                                    )
+                                                }
+                                            }
+                                        },
                                     )
                                     if (index < state.devices.lastIndex) {
                                         HorizontalDivider(color = scheme.outlineVariant)
@@ -451,10 +477,54 @@ internal fun SettingsContent(
     if (state.editingDeviceId != null) {
         RenameDeviceDialog(state = state, onIntent = onIntent)
     }
+    state.removeDevice?.let { device ->
+        RemoveDeviceDialog(
+            deviceName = device.name,
+            isRemoving = state.isRemoving,
+            onIntent = onIntent,
+        )
+    }
     val invite = state.guestInvite
     if (invite != null) {
         GuestInviteDialog(invite = invite, onIntent = onIntent)
     }
+}
+
+/** FR-5.4: удаление устройства необратимо отзывает его сессии — спрашиваем. */
+@Composable
+private fun RemoveDeviceDialog(
+    deviceName: String,
+    isRemoving: Boolean,
+    onIntent: (DeviceIntent) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = {
+            if (!isRemoving) onIntent(DeviceIntent.DismissRemoveDevice)
+        },
+        title = { Text(text = stringResource(Res.string.settings_remove_device)) },
+        text = {
+            Text(text = stringResource(Res.string.settings_remove_device_hint, deviceName))
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !isRemoving,
+                onClick = { onIntent(DeviceIntent.ConfirmRemoveDevice) },
+            ) {
+                Text(
+                    text = stringResource(Res.string.settings_remove),
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(
+                enabled = !isRemoving,
+                onClick = { onIntent(DeviceIntent.DismissRemoveDevice) },
+            ) {
+                Text(text = stringResource(Res.string.settings_cancel))
+            }
+        },
+    )
 }
 @Composable
 private fun RenameDeviceDialog(

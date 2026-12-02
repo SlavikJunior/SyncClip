@@ -40,6 +40,7 @@
     <string name="history_unfavorite">Remove from favorites</string>
     <string name="history_pin_swipe">Pin</string>
     <string name="history_unpin_swipe">Unpin</string>
+    <string name="history_unpin_first">Unpin it first: pinned entries are protected</string>
     <string name="history_delete">Delete</string>
     <string name="history_undo">Entry deleted</string>
     <string name="history_undo_action">Undo</string>
@@ -48,6 +49,7 @@
     <string name="history_send">Send to device</string>
     <string name="history_send_title">Send to devices</string>
     <string name="history_send_hint">The current clipboard will be sent only to the selected devices</string>
+    <string name="history_send_entry_hint">The selected entry will be sent only to the chosen devices</string>
     <string name="history_send_confirm">Send</string>
     <string name="history_send_cancel">Cancel</string>
     <string name="history_sent">Sent</string>

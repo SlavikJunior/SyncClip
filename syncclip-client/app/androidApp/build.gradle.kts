@@ -20,8 +20,8 @@ android {
 
     defaultConfig {
         applicationId = "io.github.slavikjunior.syncclip"
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "1.1.0"
         // Строка в BuildConfig, а не ресурс: значение нужно composition root
         // (Koin) и не должно попадать в UI/локализацию.
         buildConfigField(

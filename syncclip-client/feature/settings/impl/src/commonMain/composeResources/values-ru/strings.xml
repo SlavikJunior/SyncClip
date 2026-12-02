@@ -26,7 +26,7 @@
     <string name="settings_this_device">Это устройство</string>
     <string name="settings_no_devices">Нет устройств</string>
     <string name="settings_no_devices_hint">Подключите устройство, чтобы увидеть его здесь</string>
-    <string name="settings_version">SyncClip 0.1.0 · E2EE</string>
+    <string name="settings_version">SyncClip 1.1.0 · E2EE</string>
     <string name="settings_rename">Переименовать</string>
     <string name="settings_save">Сохранить</string>
     <string name="settings_cancel">Отмена</string>
@@ -36,6 +36,11 @@
     <string name="settings_error_load">Не удалось загрузить устройства</string>
     <string name="settings_update_saved">Устройство обновлено</string>
     <string name="settings_update_queued">Офлайн: изменение уйдёт при следующем подключении</string>
+    <string name="settings_remove_device">Удалить устройство</string>
+    <string name="settings_remove_device_hint">%1$s выйдет из аккаунта и перестанет получать копии. Отменить это нельзя.</string>
+    <string name="settings_remove">Удалить</string>
+    <string name="settings_device_removed">Устройство удалено</string>
+    <string name="settings_device_remove_failed">Не удалось удалить устройство: проверьте соединение</string>
     <string name="settings_pending">Отложенные изменения: %1$d</string>
     <string name="settings_retry">Повторить</string>
     <string name="settings_desktop">Desktop</string>

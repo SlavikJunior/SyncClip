@@ -18,6 +18,9 @@ internal data class DeviceManagementUiState(
     val draftName: String = "",
     val draftIcon: DeviceKind = DeviceKind.DESKTOP,
     val error: StringResource? = null,
+    /** FR-5.4: устройство, ожидающее подтверждения удаления. */
+    val removeDevice: DeviceItem? = null,
+    val isRemoving: Boolean = false,
     val autoStartSupported: Boolean = false,
     val autoStartEnabled: Boolean = false,
     val isAutoStartBusy: Boolean = false,

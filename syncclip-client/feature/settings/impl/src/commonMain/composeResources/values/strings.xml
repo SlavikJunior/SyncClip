@@ -26,7 +26,7 @@
     <string name="settings_this_device">This device</string>
     <string name="settings_no_devices">No devices</string>
     <string name="settings_no_devices_hint">Connect a device to see it here</string>
-    <string name="settings_version">SyncClip 0.1.0 · E2EE</string>
+    <string name="settings_version">SyncClip 1.1.0 · E2EE</string>
     <string name="settings_rename">Rename</string>
     <string name="settings_save">Save</string>
     <string name="settings_cancel">Cancel</string>
@@ -36,6 +36,11 @@
     <string name="settings_error_load">Could not load devices</string>
     <string name="settings_update_saved">Device updated</string>
     <string name="settings_update_queued">Offline: change queued for the next connection</string>
+    <string name="settings_remove_device">Remove device</string>
+    <string name="settings_remove_device_hint">%1$s will be signed out and will stop receiving copies. This cannot be undone.</string>
+    <string name="settings_remove">Remove</string>
+    <string name="settings_device_removed">Device removed</string>
+    <string name="settings_device_remove_failed">Could not remove the device: check your connection</string>
     <string name="settings_pending">Pending changes: %1$d</string>
     <string name="settings_retry">Retry now</string>
     <string name="settings_desktop">Desktop</string>

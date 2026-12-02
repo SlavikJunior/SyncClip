@@ -9,6 +9,7 @@ import io.github.slavikjunior.syncclip.core.datastore.DeviceIdentityStore
 import io.github.slavikjunior.syncclip.core.datastore.E2eeLockoutStore
 import io.github.slavikjunior.syncclip.core.datastore.E2eeKeyStore
 import io.github.slavikjunior.syncclip.core.datastore.SessionStore
+import io.github.slavikjunior.syncclip.core.datastore.SessionState
 import io.github.slavikjunior.syncclip.core.datastore.createAppSettingsStore
 import io.github.slavikjunior.syncclip.core.datastore.createAutoStart
 import io.github.slavikjunior.syncclip.core.datastore.createClipboardSettingsStore
@@ -30,7 +31,15 @@ import org.koin.dsl.module
 public fun datastoreModule(platformContext: Any? = null): Module = module {
     single<DataStore<Preferences>> { createPreferencesDataStore(platformContext) }
     single<SessionStore> { createSessionStore(get()) }
-    single<DeviceIdentityStore> { createDeviceIdentityStore(get()) }
+    single<DeviceIdentityStore> {
+        val session = get<SessionStore>()
+        createDeviceIdentityStore(get()) {
+            // Сессия читается лениво: к моменту первого обращения к identity()
+            // токен уже восстановлен из DataStore, и claim `dev` известен.
+            if (session.state.value is SessionState.Loading) session.refresh()
+            (session.state.value as? SessionState.SignedIn)?.session?.deviceId
+        }
+    }
     single<ClipboardSettingsStore> { createClipboardSettingsStore(get()) }
     // Phase 2: тема, шрифт, уведомления, приватность, биометрия (US-009…US-022).
     single<AppSettingsStore> { createAppSettingsStore(get()) }

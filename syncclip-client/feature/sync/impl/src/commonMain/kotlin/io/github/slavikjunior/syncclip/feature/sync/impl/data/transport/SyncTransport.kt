@@ -7,6 +7,7 @@ import io.github.slavikjunior.syncclip.core.clipboard.TargetedSendResult
 import io.github.slavikjunior.syncclip.core.datastore.ClipboardSettingsStore
 import io.github.slavikjunior.syncclip.core.datastore.DeviceIdentityStore
 import io.github.slavikjunior.syncclip.core.datastore.SessionRefresher
+import io.github.slavikjunior.syncclip.core.datastore.SessionStore
 import io.github.slavikjunior.syncclip.core.platform.FailureLog
 import io.github.slavikjunior.syncclip.core.platform.ignoreFailure
 import io.github.slavikjunior.syncclip.feature.sync.api.SyncTransportStarter
@@ -24,6 +25,7 @@ import io.github.slavikjunior.syncclip.shared.crypto.PayloadHash
 import io.github.slavikjunior.syncclip.shared.crypto.PayloadCipher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -64,6 +66,12 @@ internal class SyncTransport(
     private val cipher: PayloadCipher,
     private val clock: EpochClock,
     private val sessionRefresher: SessionRefresher? = null,
+    /**
+     * FR-5.4: при `SESSION_REVOKED` сессию нужно погасить, иначе экран навсегда
+     * остаётся «Сервер недоступен» без пути назад. `null` — только для тестов
+     * транспорта, которым сессия не нужна.
+     */
+    private val sessionStore: SessionStore? = null,
     private val backoff: BackoffPolicy = BackoffPolicy(),
     private val timeSource: TimeSource = TimeSource.Monotonic,
 ) : SyncTransportStarter, TargetedClipboardSender {
@@ -79,6 +87,20 @@ internal class SyncTransport(
      */
     private val targetedPackets = MutableSharedFlow<SyncPacket>(
         extraBufferCapacity = TARGETED_BUFFER_CAPACITY,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+
+    /**
+     * Пакеты, ожидающие записи в сокет.
+     *
+     * Канал живёт всё время работы транспорта и наполняется отдельным
+     * «насосом», поэтому пакет, пришедший во время обрыва/переподключения или
+     * паузы, не теряется. Пакет, извлечённый перед неудачной записью,
+     * возвращается в очередь: дубль на сервере и получателе отсекается по
+     * `eventId`, потеря — нет.
+     */
+    private val outboundQueue = Channel<SyncPacket>(
+        capacity = OUTBOUND_CAPACITY,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
 
@@ -102,6 +124,31 @@ internal class SyncTransport(
     }
 
     override suspend fun run() {
+        coroutineScope {
+            // Насос наполняет очередь всё время работы транспорта, включая
+            // периоды Offline и переподключений. Раньше пакеты терялись, если
+            // попадали в момент, когда `sendLoop` не подписан.
+            val pump = launch { pumpOutgoing() }
+            try {
+                connectionLoop()
+            } finally {
+                // Штатное завершение (SESSION_REVOKED) останавливает транспорт:
+                // без отмены насоса `run()` ждал бы вечно и supervision не
+                // увидел бы, что конвейер остановлен.
+                pump.cancel()
+            }
+        }
+    }
+
+    private suspend fun pumpOutgoing() {
+        // Обычные и адресные пакеты идут в одну очередь: порядок записи в сокет
+        // сохраняется, а шифрование и формат кадра не дублируются.
+        merge(serverPackets.serverPackets(), targetedPackets).collect { packet ->
+            outboundQueue.send(packet)
+        }
+    }
+
+    private suspend fun connectionLoop() {
         var attempt = 0
         while (currentCoroutineContext().isActive) {
             // FR-2.9: в Offline соединение не держим — сервер не получает
@@ -178,6 +225,10 @@ internal class SyncTransport(
 
             if (revoked) {
                 status.value = SyncConnectionStatus.SUSPENDED
+                // Устройство удалено из аккаунта (или сессии отозваны): токены
+                // больше не действуют. Без выхода экран оставался бы
+                // «Сервер недоступен» до перезапуска и ручного входа.
+                ignoreFailure("SyncTransport.clearSession") { sessionStore?.clear() }
                 return
             }
 
@@ -217,10 +268,14 @@ internal class SyncTransport(
         deviceId: String,
         lastSendMillis: MutableStateFlow<Long>,
     ) {
-        // Обычные и адресные пакеты идут одним циклом: порядок записи в сокет
-        // сохраняется, а шифрование и формат кадра не дублируются.
-        merge(serverPackets.serverPackets(), targetedPackets).collect { packet ->
-            if (!settings.current().isOnline) return@collect
+        while (currentCoroutineContext().isActive) {
+            val packet = outboundQueue.receive()
+            if (!settings.current().isOnline) {
+                // Пакет уже извлечён — возвращаем, чтобы он ушёл после
+                // возобновления, а не пропал вместе с закрытым сокетом.
+                outboundQueue.send(packet)
+                return
+            }
             val message = ClientMessage.SyncEvent(
                 eventId = packet.eventId,
                 originDeviceId = deviceId,
@@ -229,7 +284,15 @@ internal class SyncTransport(
                 payloadHash = PayloadHash.of(packet.text),
                 timestamp = packet.copiedAtMillis.takeIf { it > 0 } ?: clock.nowMillis(),
             )
-            socket.send(WsCodec.encode(message))
+            try {
+                socket.send(WsCodec.encode(message))
+            } catch (failure: Throwable) {
+                // Сокет оборвался на середине записи: пакет обязан пережить
+                // переподключение. Повторная отправка безопасна — получатель
+                // и сервер дедуплицируют по eventId.
+                outboundQueue.trySend(packet)
+                throw failure
+            }
             lastSendMillis.value = clock.nowMillis()
         }
     }
@@ -300,6 +363,13 @@ internal class SyncTransport(
 
         /** Очередь адресных отправок: пользователь нажимает «Отправить» редко. */
         const val TARGETED_BUFFER_CAPACITY = 16
+
+        /**
+         * Предел пакетов, ждущих сокета. Больше не нужно: сервер принимает
+         * офлайн-очередь на 30 пакетов на устройство, а переподключение
+         * происходит за секунды.
+         */
+        const val OUTBOUND_CAPACITY = 128
 
         /**
          * Сколько молчания терпим до переподключения. Три интервала PING:

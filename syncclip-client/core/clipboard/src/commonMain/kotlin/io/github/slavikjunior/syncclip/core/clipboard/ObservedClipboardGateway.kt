@@ -7,6 +7,14 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
+ * Окно, в котором системное событие с тем же текстом считается дублем одного
+ * копирования, а не новым событием. Системные callback'и иногда приходят
+ * дважды на одно изменение; 1 секунды хватает, чтобы это погасить, и мало,
+ * чтобы потерять осознанный повтор.
+ */
+internal const val DEFAULT_DUPLICATE_WINDOW_MILLIS = 1_000L
+
+/**
  * Реализация [ClipboardGateway] поверх платформенного буфера.
  *
  * Правила (в порядке проверки):
@@ -14,7 +22,12 @@ import kotlinx.coroutines.sync.withLock
  * 2. текст больше [maxTextBytes] отбрасывается (NFR: 512 КиБ);
  * 3. событие, совпавшее с собственной программной вставкой в пределах
  *    [echoWindowMillis], — это эхо, а не копирование пользователя (FR-2.7);
- * 4. повтор уже принятого текста не создаёт новое событие.
+ * 4. точный повтор уже принятого текста в пределах [duplicateWindowMillis]
+ *    не создаёт новое событие (системный callback может прийти дважды).
+ *
+ * Окно повтора короткое намеренно: осознанное повторное копирование того же
+ * текста через несколько секунд — валидное событие, и раньше оно терялось
+ * навсегда.
  *
  * Мьютекс нужен потому, что [insert] и системный callback приходят из разных
  * потоков: метка вставки должна быть видна проверке эха атомарно.
@@ -24,10 +37,12 @@ internal class ObservedClipboardGateway(
     private val clock: EpochClock,
     private val echoWindowMillis: Long,
     private val maxTextBytes: Int,
+    private val duplicateWindowMillis: Long = DEFAULT_DUPLICATE_WINDOW_MILLIS,
 ) : ClipboardGateway {
 
     private val mutex = Mutex()
     private var lastAcceptedText: String? = null
+    private var lastAcceptedAtMillis: Long = 0L
 
     /** `StateFlow` вместо `var`: значение читается из другого потока без гонки. */
     private val lastCaptureMillis = MutableStateFlow(0L)
@@ -75,9 +90,12 @@ internal class ObservedClipboardGateway(
             injectedText = null
             return@withLock null
         }
-        if (lastAcceptedText == text) return@withLock null
+        if (lastAcceptedText == text && now - lastAcceptedAtMillis <= duplicateWindowMillis) {
+            return@withLock null
+        }
 
         lastAcceptedText = text
+        lastAcceptedAtMillis = now
         lastCaptureMillis.value = now
         ClipboardCapture(text = text, capturedAtMillis = now)
     }

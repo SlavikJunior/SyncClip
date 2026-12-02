@@ -39,6 +39,7 @@ import syncclip.feature.history.impl.generated.resources.history_copy_failed
 import syncclip.feature.history.impl.generated.resources.history_send_empty
 import syncclip.feature.history.impl.generated.resources.history_send_no_devices
 import syncclip.feature.history.impl.generated.resources.history_send_offline
+import syncclip.feature.history.impl.generated.resources.history_unpin_first
 import syncclip.feature.history.impl.generated.resources.history_sent
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
@@ -181,7 +182,7 @@ internal class HistoryViewModel(
             is HistoryIntent.Delete -> onDelete(intent.id)
             is HistoryIntent.Restore -> onRestore(intent.entry)
             HistoryIntent.DismissError -> _state.update { it.copy(error = null) }
-            HistoryIntent.OpenSendTargets -> openSendTargets()
+            is HistoryIntent.OpenSendTargets -> openSendTargets(intent.entryId)
             HistoryIntent.DismissSendTargets -> _state.update { it.copy(sendDialog = null) }
             is HistoryIntent.ToggleSendTarget -> toggleSendTarget(intent.deviceId)
             HistoryIntent.ConfirmSend -> confirmSend()
@@ -321,9 +322,16 @@ internal class HistoryViewModel(
         }
     }
 
-    private fun openSendTargets() {
+    private fun openSendTargets(entryId: String? = null) {
         viewModelScope.launch {
-            _state.update { it.copy(sendDialog = SendDialogUiState(isLoading = true)) }
+            // Снимок текста: выбранная запись или текущий буфер в момент
+            // подтверждения (буфер читаем позже, при отправке).
+            val entryText = entryId
+                ?.let { id -> _state.value.entries.firstOrNull { entry -> entry.id == id } }
+                ?.text
+            _state.update {
+                it.copy(sendDialog = SendDialogUiState(isLoading = true, text = entryText))
+            }
             val devices = runCatching { deviceDirectory?.devices() }.getOrNull().orEmpty()
             // Себе отправлять нечего: пакет вернётся эхом и будет отброшен.
             val targets = devices
@@ -340,6 +348,7 @@ internal class HistoryViewModel(
                         targets = targets,
                         // По умолчанию выбраны все устройства (US-016).
                         selectedIds = targets.map { target -> target.id }.toSet(),
+                        text = entryText,
                     ),
                 )
             }
@@ -364,7 +373,8 @@ internal class HistoryViewModel(
             val dialog = _state.value.sendDialog ?: return@launch
             if (!dialog.canSend) return@launch
             _state.update { it.copy(sendDialog = dialog.copy(isSending = true)) }
-            val text = runCatching { gateway?.currentText() }.getOrNull()
+            val text = dialog.text
+                ?: runCatching { gateway?.currentText() }.getOrNull()
             if (text.isNullOrBlank()) {
                 closeSendDialog(Res.string.history_send_empty)
                 return@launch
@@ -387,7 +397,12 @@ internal class HistoryViewModel(
     private fun onDelete(id: String) {
         viewModelScope.launch {
             val entry = _state.value.entries.firstOrNull { it.id == id } ?: return@launch
-            if (entry.isPinned) return@launch
+            // Закреплённую запись удалять нельзя: вместо тихого «ничего не
+            // произошло» объясняем, что делать.
+            if (entry.isPinned) {
+                _effect.send(HistoryEffect.ShowMessage(Res.string.history_unpin_first))
+                return@launch
+            }
             if (runCatching { repository.delete(id) }.isFailure) return@launch
             _state.update { state ->
                 state.copy(

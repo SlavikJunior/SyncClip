@@ -59,6 +59,17 @@ internal class OfflineDeviceRepository(
         return result.map { it.toDomain() }
     }
 
+    override suspend fun deleteDevice(id: String): Result<Unit> {
+        val result = api.deleteDevice(id)
+        if (result.isSuccess) {
+            // Отложенное переименование удалённого устройства больше не нужно.
+            pendingDao.delete(id)
+            // Каталог кэшируется: без сброса удалённая строка жила бы до TTL.
+            deviceCache.invalidate()
+        }
+        return result
+    }
+
     override suspend fun flushPending(): Int {
         var applied = 0
         pendingDao.observeAll().first().forEach { update ->

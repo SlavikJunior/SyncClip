@@ -37,6 +37,7 @@ public fun DeviceRow(
     icon: SyncClipIconKind = SyncClipIconKind.LAPTOP,
     statusLabel: String? = null,
     status: StatusPillState = StatusPillState.ONLINE,
+    trailing: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -113,6 +114,7 @@ public fun DeviceRow(
                 )
             }
         }
+        trailing?.invoke()
     }
 }
 

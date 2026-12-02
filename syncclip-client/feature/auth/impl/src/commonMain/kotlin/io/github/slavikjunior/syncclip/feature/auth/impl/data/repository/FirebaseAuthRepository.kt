@@ -87,6 +87,7 @@ internal class FirebaseAuthRepository(
                         // Гостю refresh не выдаётся; пустая строка — явный признак.
                         refreshToken = "",
                         isGuest = true,
+                        deviceId = identity.deviceId,
                     ),
                 )
                 AuthResult.Success
@@ -145,17 +146,18 @@ internal class FirebaseAuthRepository(
             api.loginPassword(request)
         }
         return result.fold(
-            onSuccess = { tokens -> saveSession(tokens) },
+            onSuccess = { tokens -> saveSession(tokens, identity.deviceId) },
             onFailure = { error -> AuthResult.Failure(error.toReason()) },
         )
     }
 
-    private suspend fun saveSession(tokens: AuthTokensDto): AuthResult {
+    private suspend fun saveSession(tokens: AuthTokensDto, deviceId: String): AuthResult {
         sessionStore.save(
             SessionSnapshot(
                 userId = tokens.userId,
                 accessToken = tokens.accessToken,
                 refreshToken = tokens.refreshToken,
+                deviceId = deviceId,
             ),
         )
         // Ошибка push-регистрации не должна отменять успешный вход.
@@ -172,7 +174,7 @@ internal class FirebaseAuthRepository(
             osType = identity.osType,
         )
         return api.login(request).fold(
-            onSuccess = { tokens -> saveSession(tokens) },
+            onSuccess = { tokens -> saveSession(tokens, identity.deviceId) },
             onFailure = { error -> AuthResult.Failure(error.toReason()) },
         )
     }

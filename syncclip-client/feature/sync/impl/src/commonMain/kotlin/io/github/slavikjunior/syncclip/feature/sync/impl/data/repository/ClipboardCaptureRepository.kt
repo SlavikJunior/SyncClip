@@ -15,17 +15,18 @@ import io.github.slavikjunior.syncclip.feature.sync.impl.domain.usecase.AcceptLo
 import io.github.slavikjunior.syncclip.feature.sync.impl.domain.usecase.DebounceClipboardUseCase
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 
 /**
  * Конвейер локального копирования: буфер → правила → история → сеть.
  *
  * Порядок важен: в историю попадает всё принятое, даже в Offline (FR-2.9);
- * в исходящий поток — только то, что разрешено отправлять сейчас. Потоки
- * горячие и с `DROP_OLDEST`: системный callback не должен ждать подписчика.
+ * в исходящую очередь — только то, что разрешено отправлять сейчас.
  */
 internal class ClipboardCaptureRepository(
     private val gateway: ClipboardGateway,
@@ -42,14 +43,24 @@ internal class ClipboardCaptureRepository(
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
 
-    private val outgoingEvents = MutableSharedFlow<SyncPacket>(
-        extraBufferCapacity = BUFFER_CAPACITY,
+    private val outgoingQueue = Channel<SyncPacket>(
+        capacity = OUTGOING_CAPACITY,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
 
     override fun captures(): Flow<SyncPacket> = capturedEvents.asSharedFlow()
 
-    override fun outgoingPackets(): Flow<SyncPacket> = outgoingEvents.asSharedFlow()
+    /**
+     * Пакеты для отправки. Очередь (а не горячий `SharedFlow`) сознательно:
+     * копирование может случиться раньше, чем транспорт подпишется — на старте,
+     * во время поднятия mDNS/TCP, ожидания ключа или перезапуска после сбоя.
+     * `SharedFlow(replay = 0)` в этих окнах молча терял текст; канал держит его
+     * до первого подписчика.
+     *
+     * Подписчик должен быть один (транспорт): элементы очереди не
+     * размножаются по нескольким коллекторам.
+     */
+    override fun outgoingPackets(): Flow<SyncPacket> = outgoingQueue.receiveAsFlow()
 
     override suspend fun run() {
         // Уже отправленные расширением тексты — только в историю, без повторной
@@ -108,12 +119,20 @@ internal class ClipboardCaptureRepository(
         }
         capturedEvents.emit(packet)
         if (settings.current().isOnline) {
-            outgoingEvents.emit(packet)
+            outgoingQueue.send(packet)
         }
         return true
     }
 
     private companion object {
         const val BUFFER_CAPACITY = 64
+
+        /**
+         * Предел неотправленных пакетов. Транспорт обычно разбирает очередь
+         * сразу; запас нужен на время старта/переподключения. 128 записей при
+         * лимите текста 512 КиБ — верхняя граница памяти, на практике тексты
+         * в тысячи раз меньше.
+         */
+        const val OUTGOING_CAPACITY = 128
     }
 }

@@ -33,6 +33,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.time.Clock
 import syncclip.feature.settings.impl.generated.resources.Res
+import syncclip.feature.settings.impl.generated.resources.settings_device_remove_failed
+import syncclip.feature.settings.impl.generated.resources.settings_device_removed
 import syncclip.feature.settings.impl.generated.resources.settings_archive_empty
 import syncclip.feature.settings.impl.generated.resources.settings_archive_exported
 import syncclip.feature.settings.impl.generated.resources.settings_archive_exported_generic
@@ -86,6 +88,11 @@ internal class DeviceManagementViewModel(
             is DeviceIntent.NameChanged -> _state.update { it.copy(draftName = intent.name) }
             is DeviceIntent.IconSelected -> _state.update { it.copy(draftIcon = intent.icon) }
             DeviceIntent.Save -> save()
+            is DeviceIntent.OpenRemoveDevice -> openRemoveDevice(intent.deviceId)
+            DeviceIntent.ConfirmRemoveDevice -> confirmRemoveDevice()
+            DeviceIntent.DismissRemoveDevice -> _state.update {
+                it.copy(removeDevice = null, isRemoving = false)
+            }
             DeviceIntent.DismissDialog -> _state.update { it.copy(editingDeviceId = null) }
             DeviceIntent.DismissError -> _state.update { it.copy(error = null) }
             DeviceIntent.ToggleAutoStart -> toggleAutoStart()
@@ -288,6 +295,40 @@ internal class DeviceManagementViewModel(
             }.onFailure {
                 _state.update { it.copy(editingDeviceId = null) }
                 _effect.send(DeviceEffect.ShowMessage(Res.string.settings_update_queued))
+            }
+        }
+    }
+
+    /**
+     * FR-5.4: подтверждение удаления устройства.
+     *
+     * Текущее устройство удалить нельзя: сервер отозвал бы сессию, в которой
+     * пользователь сейчас работает. Для остальных после успеха строка исчезает
+     * из списка — каталог больше не показывает «фантомные» устройства.
+     */
+    private fun openRemoveDevice(deviceId: String) {
+        val device = _state.value.devices.firstOrNull { it.id == deviceId } ?: return
+        if (device.isCurrent) return
+        _state.update { it.copy(removeDevice = device) }
+    }
+
+    private fun confirmRemoveDevice() {
+        viewModelScope.launch {
+            val device = _state.value.removeDevice ?: return@launch
+            _state.update { it.copy(isRemoving = true) }
+            val result = repository.deleteDevice(device.id)
+            if (result.isSuccess) {
+                _state.update { state ->
+                    state.copy(
+                        devices = state.devices.filterNot { it.id == device.id },
+                        removeDevice = null,
+                        isRemoving = false,
+                    )
+                }
+                _effect.send(DeviceEffect.ShowMessage(Res.string.settings_device_removed))
+            } else {
+                _state.update { it.copy(removeDevice = null, isRemoving = false) }
+                _effect.send(DeviceEffect.ShowMessage(Res.string.settings_device_remove_failed))
             }
         }
     }

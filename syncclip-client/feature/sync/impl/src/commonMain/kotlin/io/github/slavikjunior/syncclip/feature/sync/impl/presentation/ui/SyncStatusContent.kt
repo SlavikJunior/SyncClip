@@ -24,15 +24,21 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import io.github.slavikjunior.syncclip.core.clipboard.EpochClock
 import io.github.slavikjunior.syncclip.core.designsystem.component.ClipboardCard
 import io.github.slavikjunior.syncclip.core.designsystem.component.DeviceRow
 import io.github.slavikjunior.syncclip.core.designsystem.component.EmptyState
@@ -51,6 +57,7 @@ import io.github.slavikjunior.syncclip.feature.sync.impl.presentation.state.Sync
 import io.github.slavikjunior.syncclip.feature.sync.impl.presentation.state.SyncIntent
 import io.github.slavikjunior.syncclip.feature.sync.impl.presentation.state.SyncStatusUiState
 import io.github.slavikjunior.syncclip.shared.model.DeviceIcon
+import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
 import syncclip.feature.sync.impl.generated.resources.Res
 import syncclip.feature.sync.impl.generated.resources.sync_auto_insert
@@ -58,6 +65,8 @@ import syncclip.feature.sync.impl.generated.resources.sync_auto_insert_hint
 import syncclip.feature.sync.impl.generated.resources.sync_capture_now
 import syncclip.feature.sync.impl.generated.resources.sync_devices
 import syncclip.feature.sync.impl.generated.resources.sync_devices_count
+import syncclip.feature.sync.impl.generated.resources.sync_devices_error
+import syncclip.feature.sync.impl.generated.resources.sync_devices_error_hint
 import syncclip.feature.sync.impl.generated.resources.sync_done_title
 import syncclip.feature.sync.impl.generated.resources.sync_empty
 import syncclip.feature.sync.impl.generated.resources.sync_indicator_description
@@ -76,11 +85,15 @@ import syncclip.feature.sync.impl.generated.resources.sync_packets_many
 import syncclip.feature.sync.impl.generated.resources.sync_packets_one
 import syncclip.feature.sync.impl.generated.resources.sync_pause
 import syncclip.feature.sync.impl.generated.resources.sync_resume
+import syncclip.feature.sync.impl.generated.resources.sync_retry
 import syncclip.feature.sync.impl.generated.resources.sync_source
 import syncclip.feature.sync.impl.generated.resources.sync_subtitle
 import syncclip.feature.sync.impl.generated.resources.sync_suspended_hint
 import syncclip.feature.sync.impl.generated.resources.sync_suspended_title
 import syncclip.feature.sync.impl.generated.resources.sync_this_device
+import syncclip.feature.sync.impl.generated.resources.sync_time_days
+import syncclip.feature.sync.impl.generated.resources.sync_time_hours
+import syncclip.feature.sync.impl.generated.resources.sync_time_minutes
 import syncclip.feature.sync.impl.generated.resources.sync_title
 
 @Composable
@@ -88,11 +101,13 @@ internal fun SyncStatusContent(
     state: SyncStatusUiState,
     onIntent: (SyncIntent) -> Unit,
     modifier: Modifier = Modifier,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     LaunchedEffect(Unit) { onIntent(SyncIntent.StartListening) }
 
     Scaffold(
         modifier = modifier,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         // Верхний инсет — на контенте, нижний — на каркасе навигации:
         // systemBars из Scaffold иначе удвоили бы статус-бар.
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -120,7 +135,7 @@ internal fun SyncStatusContent(
                     title = stringResource(Res.string.sync_devices),
                     trailing = stringResource(Res.string.sync_devices_count, state.devices.size),
                 )
-                SyncDevices(state = state)
+                SyncDevices(state = state, onIntent = onIntent)
                 SectionHeader(title = stringResource(Res.string.sync_last_transfer))
                 LastTransfer(state = state)
             }
@@ -145,21 +160,6 @@ private fun SyncHeader() {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        }
-        Surface(
-            modifier = Modifier.size(40.dp),
-            shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                SyncClipIcon(
-                    kind = SyncClipIconKind.MORE,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    size = 20.dp,
-                )
-            }
         }
     }
 }
@@ -239,8 +239,14 @@ private fun SyncHero(
                 }
             }
             StatusPill(
-                label = LanLabel(state.devices.size),
-                state = if (state.isOnline) StatusPillState.ONLINE else StatusPillState.OFFLINE,
+                label = LanLabel(state.lanPeerCount),
+                // Наличие пиров честнее показывать трёхзначно: в Offline сеть
+                // выключена пользователем, в Online без пиров LAN просто пуст.
+                state = when {
+                    !state.isOnline -> StatusPillState.OFFLINE
+                    state.lanPeerCount > 0 -> StatusPillState.ONLINE
+                    else -> StatusPillState.NEUTRAL
+                },
                 icon = SyncClipIconKind.WIFI,
             )
             HorizontalDivider(color = scheme.outlineVariant)
@@ -295,7 +301,7 @@ private fun AutoInsertRow(
 }
 
 @Composable
-private fun SyncDevices(state: SyncStatusUiState) {
+private fun SyncDevices(state: SyncStatusUiState, onIntent: (SyncIntent) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     when {
         state.isLoadingDevices -> {
@@ -304,6 +310,41 @@ private fun SyncDevices(state: SyncStatusUiState) {
                 contentAlignment = Alignment.Center,
             ) {
                 CircularProgressIndicator()
+            }
+        }
+
+        // Пустой каталог у аккаунта с текущим устройством — это сбой загрузки,
+        // а не «устройств нет». Показываем честно и даём повторить, иначе
+        // пользователь видит пустой список до перезапуска приложения.
+        state.devicesError -> {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.large,
+                color = scheme.surface,
+                border = BorderStroke(1.dp, scheme.outlineVariant),
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(SyncClipSpacing.lg),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(SyncClipSpacing.md),
+                ) {
+                    Text(
+                        text = stringResource(Res.string.sync_devices_error),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = scheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(Res.string.sync_devices_error_hint),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = scheme.onSurfaceVariant,
+                    )
+                    OutlinedButton(
+                        onClick = { onIntent(SyncIntent.RetryDevices) },
+                        shape = MaterialTheme.shapes.extraLarge,
+                    ) {
+                        Text(text = stringResource(Res.string.sync_retry))
+                    }
+                }
             }
         }
 
@@ -324,23 +365,32 @@ private fun SyncDevices(state: SyncStatusUiState) {
             ) {
                 Column {
                     state.devices.forEachIndexed { index, device ->
+                        val current = device.isCurrent
                         DeviceRow(
                             name = device.name,
-                            subtitle = if (device.isCurrent) {
+                            subtitle = if (current) {
                                 stringResource(Res.string.sync_this_device)
                             } else {
                                 null
                             },
                             icon = device.icon.toSyncClipIcon(),
-                            statusLabel = if (state.isOnline) {
-                                stringResource(Res.string.sync_online)
+                            // Сервер не сообщает наличие каждого устройства:
+                            // раньше «Online» рисовалось для всех, и
+                            // пользователь ждал синхронизации с выключенным
+                            // ноутбуком. Статус показываем только для себя.
+                            statusLabel = if (current) {
+                                if (state.isOnline) {
+                                    stringResource(Res.string.sync_online)
+                                } else {
+                                    stringResource(Res.string.sync_offline)
+                                }
                             } else {
-                                stringResource(Res.string.sync_offline)
+                                null
                             },
-                            status = if (state.isOnline) {
-                                StatusPillState.ONLINE
-                            } else {
-                                StatusPillState.OFFLINE
+                            status = when {
+                                !current -> StatusPillState.NEUTRAL
+                                state.isOnline -> StatusPillState.ONLINE
+                                else -> StatusPillState.OFFLINE
                             },
                         )
                         if (index < state.devices.lastIndex) {
@@ -370,14 +420,49 @@ private fun LastTransfer(state: SyncStatusUiState) {
             )
         }
     } else {
+        // Время обновляется раз в полминуты: подпись «только что» навсегда
+        // была бы ложью, а тикать чаще на этом экране незачем.
+        val nowMillis by produceState(
+            initialValue = EpochClock.System.nowMillis(),
+            state.lastCaptureAtMillis,
+        ) {
+            while (true) {
+                delay(TIME_LABEL_REFRESH_MILLIS)
+                value = EpochClock.System.nowMillis()
+            }
+        }
         ClipboardCard(
             text = AnnotatedString(state.lastText),
             sourceLabel = stringResource(Res.string.sync_source),
             sourceIcon = SyncClipIconKind.CLIPBOARD,
-            timeLabel = stringResource(Res.string.sync_just_now),
+            timeLabel = TransferTimeLabel(state.lastCaptureAtMillis, nowMillis),
         )
     }
 }
+
+/** Относительная давность последней передачи, без ложного «только что». */
+@Composable
+private fun TransferTimeLabel(timestampMillis: Long, nowMillis: Long): String {
+    val diff = (nowMillis - timestampMillis).coerceAtLeast(0L)
+    return when {
+        // 0 — время неизвестно (старое состояние/восстановленный процесс).
+        timestampMillis <= 0L || diff < MINUTE_MILLIS -> stringResource(Res.string.sync_just_now)
+        diff < HOUR_MILLIS -> stringResource(
+            Res.string.sync_time_minutes,
+            (diff / MINUTE_MILLIS).toInt(),
+        )
+        diff < DAY_MILLIS -> stringResource(
+            Res.string.sync_time_hours,
+            (diff / HOUR_MILLIS).toInt(),
+        )
+        else -> stringResource(Res.string.sync_time_days, (diff / DAY_MILLIS).toInt())
+    }
+}
+
+private const val TIME_LABEL_REFRESH_MILLIS = 30_000L
+private const val MINUTE_MILLIS = 60_000L
+private const val HOUR_MILLIS = 60 * MINUTE_MILLIS
+private const val DAY_MILLIS = 24 * HOUR_MILLIS
 
 private fun DeviceIcon.toSyncClipIcon(): SyncClipIconKind = when (this) {
     DeviceIcon.PHONE -> SyncClipIconKind.PHONE

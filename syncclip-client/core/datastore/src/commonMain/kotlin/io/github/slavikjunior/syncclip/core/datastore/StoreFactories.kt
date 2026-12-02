@@ -11,8 +11,11 @@ import androidx.datastore.preferences.core.Preferences
 public fun createSessionStore(dataStore: DataStore<Preferences>): SessionStore =
     SessionPreferences(dataStore)
 
-public fun createDeviceIdentityStore(dataStore: DataStore<Preferences>): DeviceIdentityStore =
-    DeviceIdentityPreferences(dataStore)
+public fun createDeviceIdentityStore(
+    dataStore: DataStore<Preferences>,
+    sessionDeviceId: suspend () -> String? = { null },
+): DeviceIdentityStore =
+    DeviceIdentityPreferences(dataStore, sessionDeviceId = sessionDeviceId)
 
 public fun createClipboardSettingsStore(
     dataStore: DataStore<Preferences>,

@@ -6,13 +6,21 @@ import io.github.slavikjunior.syncclip.feature.settings.impl.data.remote.DeviceD
 /** Сервер устройств, результат которого задаёт тест. */
 internal class FakeDeviceApi(
     private var updateResult: Result<DeviceDto> = Result.success(dto()),
+    private var deleteResult: Result<Unit> = Result.success(Unit),
 ) : DeviceApi {
 
     var updateCalls: Int = 0
         private set
 
+    var deleteCalls: Int = 0
+        private set
+
     fun respondWith(result: Result<DeviceDto>) {
         updateResult = result
+    }
+
+    fun respondDeleteWith(result: Result<Unit>) {
+        deleteResult = result
     }
 
     override suspend fun getDevices(): Result<List<DeviceDto>> = Result.success(listOf(dto()))
@@ -20,6 +28,11 @@ internal class FakeDeviceApi(
     override suspend fun updateDevice(id: String, name: String?, icon: String?): Result<DeviceDto> {
         updateCalls++
         return updateResult
+    }
+
+    override suspend fun deleteDevice(id: String): Result<Unit> {
+        deleteCalls++
+        return deleteResult
     }
 
     companion object {

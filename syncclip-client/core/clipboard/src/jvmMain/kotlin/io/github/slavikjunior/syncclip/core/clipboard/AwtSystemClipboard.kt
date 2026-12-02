@@ -43,9 +43,23 @@ internal class AwtSystemClipboard : SystemClipboard {
     override suspend fun read(): String? = readText()
 
     override suspend fun write(text: String) {
-        synchronized(lock) {
-            clipboard.setContents(StringSelection(text), null)
+        // Буфер может быть занят другим приложением (macOS отдаёт
+        // NSPasteboard на время операции): один быстрый ретрай спасает
+        // входящую копию, которая иначе молча терялась бы — событие к этому
+        // моменту уже помечено обработанным.
+        var lastFailure: Throwable? = null
+        repeat(WRITE_ATTEMPTS) { attempt ->
+            try {
+                synchronized(lock) {
+                    clipboard.setContents(StringSelection(text), null)
+                }
+                return
+            } catch (error: Throwable) {
+                lastFailure = error
+                if (attempt < WRITE_ATTEMPTS - 1) delay(WRITE_RETRY_DELAY_MILLIS)
+            }
         }
+        throw lastFailure ?: IllegalStateException("clipboard write failed")
     }
 
     private fun readText(): String? = synchronized(lock) {
@@ -60,6 +74,8 @@ internal class AwtSystemClipboard : SystemClipboard {
 
     private companion object {
         const val POLL_INTERVAL_MILLIS = 300L
+        const val WRITE_ATTEMPTS = 3
+        const val WRITE_RETRY_DELAY_MILLIS = 50L
     }
 }
 

@@ -33,6 +33,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.isActive
@@ -74,6 +77,13 @@ internal class LanSyncTransport(
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
     private val fallbackFlow: Flow<SyncPacket> = fallbackQueue.receiveAsFlow()
+
+    /**
+     * Живые пиры LAN. Сбрасывается в ноль, как только анонс/сервер остановлены:
+     * экран не должен показывать «устройство в LAN», которого уже нет.
+     */
+    private val _lanPeerCount = MutableStateFlow(0)
+    override val lanPeerCount: StateFlow<Int> = _lanPeerCount.asStateFlow()
 
     override fun serverPackets(): Flow<SyncPacket> = fallbackFlow
 
@@ -120,6 +130,14 @@ internal class LanSyncTransport(
                         settings.state.first { !it.isOnline }
                         throw OfflineSignal()
                     }
+                    // Экран синхронизации показывает именно это число: каталог
+                    // устройств отвечает на другой вопрос — «сколько их в
+                    // аккаунте».
+                    launch {
+                        discovery.peers.collect { peers ->
+                            _lanPeerCount.value = peers.count { it.deviceId != deviceId }
+                        }
+                    }
                     outgoing.outgoingPackets().collect { packet ->
                         dispatch(packet, discovery, key, deviceId)
                     }
@@ -127,6 +145,7 @@ internal class LanSyncTransport(
             } catch (_: OfflineSignal) {
                 // Переключились в Offline: закрываем анонс и сервер (FR-2.9).
             } finally {
+                _lanPeerCount.value = 0
                 discovery.stop()
                 server.stop()
             }
@@ -285,8 +304,13 @@ internal class LanSyncTransport(
         /** Сколько ждём кадр от подключившегося пира, прежде чем закрыть связь. */
         const val FRAME_READ_TIMEOUT_MILLIS = 5_000L
 
-        /** Предел неотданных LAN-пакетов; старшие вытесняются (см. [fallbackQueue]). */
-        const val FALLBACK_CAPACITY = 32
+        /**
+         * Предел неотданных LAN-пакетов; старшие вытесняются (см. [fallbackQueue]).
+         * Согласован с очередью WAN-транспорта: переподключение занимает
+         * секунды, но при долгом отсутствии сервера запас не должен кончаться
+         * после трёх десятков копирований.
+         */
+        const val FALLBACK_CAPACITY = 128
 
         /** Как часто пробуем поднять LAN-сервер и mDNS после сбоя. */
         const val LAN_RETRY_MILLIS = 30_000L

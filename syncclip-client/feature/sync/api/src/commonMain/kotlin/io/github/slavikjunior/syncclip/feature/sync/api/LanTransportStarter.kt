@@ -9,4 +9,13 @@ package io.github.slavikjunior.syncclip.feature.sync.api
 public interface LanTransportStarter {
 
     public suspend fun run()
+
+    /**
+     * Сколько устройств аккаунта видно в локальной сети прямо сейчас.
+     *
+     * Экран синхронизации показывает это число вместо размера каталога
+     * устройств: иначе «N устройств в LAN» означало бы «в аккаунте N устройств»
+     * и вводило в заблуждение.
+     */
+    public val lanPeerCount: kotlinx.coroutines.flow.StateFlow<Int>
 }

@@ -130,6 +130,38 @@ internal class ClipboardCaptureRepositoryTest {
         assertTrue(writer.saved.isEmpty())
     }
 
+    @Test
+    fun `copy captured before the transport subscribes is delivered later`() = runTest {
+        // Транспорт может быть ещё не подписан: старт приложения, поднятие
+        // mDNS/TCP, ожидание ключа, перезапуск после сбоя. Раньше такой пакет
+        // терялся в горячем SharedFlow(replay = 0) — текст не доезжал до
+        // второго устройства. Очередь обязана его сохранить.
+        assertTrue(repository.captureText("early copy"))
+
+        val packets = mutableListOf<SyncPacket>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            repository.outgoingPackets().collect { packets += it }
+        }
+        runCurrent()
+
+        assertEquals(listOf("early copy"), packets.map { it.text })
+    }
+
+    @Test
+    fun `several copies made before subscription keep their order`() = runTest {
+        listOf("first", "second", "third").forEach { text ->
+            assertTrue(repository.captureText(text))
+        }
+
+        val packets = mutableListOf<SyncPacket>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            repository.outgoingPackets().collect { packets += it }
+        }
+        runCurrent()
+
+        assertEquals(listOf("first", "second", "third"), packets.map { it.text })
+    }
+
     private fun kotlinx.coroutines.test.TestScope.collectPackets(): List<SyncPacket> {
         val packets = mutableListOf<SyncPacket>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {

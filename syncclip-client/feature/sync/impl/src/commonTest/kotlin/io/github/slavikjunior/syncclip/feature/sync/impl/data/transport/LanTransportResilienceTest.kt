@@ -70,13 +70,13 @@ internal class LanTransportResilienceTest {
 
         val received = mutableListOf<SyncPacket>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-            transport.serverPackets().take(64).toList(received)
+            transport.serverPackets().take(200).toList(received)
         }
         runCurrent()
 
         // UNLIMITED-очередь вернула бы все 300 пакетов и росла бы бесконечно.
         assertTrue(
-            received.size <= 32,
+            received.size <= 128,
             "очередь fallback должна быть ограничена, получено ${received.size}",
         )
         assertTrue(received.isNotEmpty(), "последние пакеты должны остаться")

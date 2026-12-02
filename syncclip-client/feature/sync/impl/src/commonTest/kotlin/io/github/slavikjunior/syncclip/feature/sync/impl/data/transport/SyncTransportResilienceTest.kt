@@ -246,6 +246,33 @@ internal class SyncTransportResilienceTest {
 
         assertEquals(2, factory.attempts)
         assertEquals(SyncConnectionStatus.ONLINE, transport.connectionStatus.value)
+        // Пакет, извлечённый перед неудачной записью, обязан уйти повторно:
+        // иначе копирование терялось при обрыве ровно в момент отправки.
+        assertEquals(1, healthy.sent.count { it.contains("event-1") })
+    }
+
+    @Test
+    fun `packet published while paused is delivered after returning online`() = runTest {
+        // Пауза синхронизации — штатное состояние: пользователь ставит её из
+        // трея. Скопированный в это время текст не должен исчезнуть.
+        settings.setOnline(false)
+        val socket = ScriptedSyncSocket()
+        val factory = QueueSocketFactory(socket)
+        startTransport(factory)
+
+        outgoing.publish(SyncPacket(eventId = "event-offline", text = "offline copy", copiedAtMillis = clock.nowMillis()))
+        runCurrent()
+
+        assertEquals(0, factory.attempts, "в Offline соединение не открывается")
+        assertTrue(socket.sent.isEmpty())
+
+        settings.setOnline(true)
+        runCurrent()
+        advanceTimeBy(1_001)
+        runCurrent()
+
+        assertEquals(1, factory.attempts)
+        assertEquals(1, socket.sent.count { it.contains("event-offline") })
     }
 
     private fun TestScope.startTransport(factory: SyncSocketFactory): SyncTransport {

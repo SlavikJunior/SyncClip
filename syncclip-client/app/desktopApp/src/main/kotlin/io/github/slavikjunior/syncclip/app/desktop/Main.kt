@@ -115,7 +115,7 @@ fun main() {
             visible = visible,
             onCloseRequest = { windowVisible.value = false },
             state = windowState,
-            title = windowTitle(),
+            title = windowTitle(paused = !clipboardSettings.isOnline),
         ) {
             // US-003: минимальный размер окна 800×600 — ниже него ломается
             // адаптивная раскладка (rail + контент).

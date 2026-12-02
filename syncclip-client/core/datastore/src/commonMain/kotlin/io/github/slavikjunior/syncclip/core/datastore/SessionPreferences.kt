@@ -43,6 +43,9 @@ internal class SessionPreferences(
             preferences[ACCESS_TOKEN] = session.accessToken
             preferences[REFRESH_TOKEN] = session.refreshToken
             preferences[GUEST] = session.isGuest
+            if (session.deviceId != null) {
+                preferences[SESSION_DEVICE_ID] = session.deviceId
+            }
         }
         currentState.value = SessionState.SignedIn(session)
         shareBridge().session(session.userId, session.accessToken)
@@ -86,6 +89,8 @@ internal class SessionPreferences(
                     accessToken = accessToken,
                     refreshToken = refreshToken.orEmpty(),
                     isGuest = guest,
+                    // Старые сессии не хранили deviceId — берём claim `dev`.
+                    deviceId = preferences[SESSION_DEVICE_ID] ?: JwtDeviceId.of(accessToken),
                 ),
             )
         }
@@ -96,5 +101,6 @@ internal class SessionPreferences(
         val ACCESS_TOKEN = stringPreferencesKey("session.access_token")
         val REFRESH_TOKEN = stringPreferencesKey("session.refresh_token")
         val GUEST = booleanPreferencesKey("session.is_guest")
+        val SESSION_DEVICE_ID = stringPreferencesKey("session.device_id")
     }
 }

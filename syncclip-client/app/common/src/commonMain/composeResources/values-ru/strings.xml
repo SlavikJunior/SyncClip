@@ -16,6 +16,7 @@
     <string name="tray_exit">Выход</string>
     <string name="tray_status_online">SyncClip — в сети</string>
     <string name="tray_status_offline">SyncClip — офлайн</string>
+    <string name="window_paused">синхронизация на паузе</string>
     <string name="e2ee_locked">Ввод заблокирован. Повторите через %1$s</string>
     <string name="e2ee_attempts_left">Осталось попыток: %1$d</string>
     <string name="lock_title">SyncClip заблокирован</string>

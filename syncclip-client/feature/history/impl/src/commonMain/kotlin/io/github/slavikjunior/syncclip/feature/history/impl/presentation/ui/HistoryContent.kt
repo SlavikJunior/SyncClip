@@ -133,7 +133,7 @@ internal fun HistoryContent(
         floatingActionButton = {
             // US-016: отправка текущего буфера на выбранные устройства.
             FloatingActionButton(
-                onClick = { onIntent(HistoryIntent.OpenSendTargets) },
+                onClick = { onIntent(HistoryIntent.OpenSendTargets(state.selectedEntryId)) },
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             ) {

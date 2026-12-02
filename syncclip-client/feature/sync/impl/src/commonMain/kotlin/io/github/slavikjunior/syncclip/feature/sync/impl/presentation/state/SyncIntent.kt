@@ -13,4 +13,7 @@ internal sealed interface SyncIntent {
 
     /** Первая отрисовка экрана: подгрузить каталог устройств. */
     data object StartListening : SyncIntent
+
+    /** Ручной повтор загрузки каталога после сетевой ошибки. */
+    data object RetryDevices : SyncIntent
 }

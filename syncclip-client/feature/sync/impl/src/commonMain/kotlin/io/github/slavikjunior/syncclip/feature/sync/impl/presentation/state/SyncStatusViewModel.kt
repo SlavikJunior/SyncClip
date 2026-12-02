@@ -10,6 +10,7 @@ import io.github.slavikjunior.syncclip.feature.sync.impl.domain.repository.Clipb
 import io.github.slavikjunior.syncclip.feature.sync.impl.domain.repository.ClipboardPacketSource
 import io.github.slavikjunior.syncclip.shared.model.DeviceDirectory
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,11 +28,11 @@ import kotlinx.coroutines.launch
  */
 internal class SyncStatusViewModel(
     private val captures: ClipboardCaptureFeed,
-    private val packets: ClipboardPacketSource,
     private val settings: ClipboardSettingsStore,
     private val starter: ClipboardCaptureStarter,
     private val deviceDirectory: DeviceDirectory? = null,
     private val connection: StateFlow<SyncConnectionStatus>? = null,
+    private val lanPeerCount: StateFlow<Int>? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(SyncStatusUiState())
@@ -40,7 +41,8 @@ internal class SyncStatusViewModel(
     private val _effect = Channel<SyncEffect>(Channel.BUFFERED)
     val effect: Flow<SyncEffect> = _effect.receiveAsFlow()
 
-    private var devicesLoaded = false
+    private var devicesLoading = false
+    private var devicesLoadedOnce = false
 
     init {
         viewModelScope.launch {
@@ -52,12 +54,16 @@ internal class SyncStatusViewModel(
         }
         viewModelScope.launch {
             captures.captures().collect { packet ->
-                _state.update { it.copy(lastText = packet.text) }
-            }
-        }
-        viewModelScope.launch {
-            packets.outgoingPackets().collect {
-                _state.update { state -> state.copy(packetCount = state.packetCount + 1) }
+                // Счётчик считается по локальным захватам: исходящая очередь
+                // транспорта — однопотребительский канал, и второй подписчик
+                // «съедал» бы пакеты у доставки.
+                _state.update {
+                    it.copy(
+                        lastText = packet.text,
+                        lastCaptureAtMillis = packet.copiedAtMillis,
+                        packetCount = it.packetCount + 1,
+                    )
+                }
             }
         }
         // FR-2.3: состояние соединения показывается пользователю. Подписка
@@ -68,6 +74,11 @@ internal class SyncStatusViewModel(
                 status.collect { value -> _state.update { it.copy(connectionStatus = value) } }
             }
         }
+        lanPeerCount?.let { peers ->
+            viewModelScope.launch {
+                peers.collect { value -> _state.update { it.copy(lanPeerCount = value) } }
+            }
+        }
     }
 
     fun handleIntent(intent: SyncIntent) {
@@ -76,6 +87,7 @@ internal class SyncStatusViewModel(
             SyncIntent.ToggleAutoInsert -> toggleAutoInsert()
             SyncIntent.CaptureCurrent -> viewModelScope.launch { starter.captureCurrent() }
             SyncIntent.StartListening -> loadDevices()
+            SyncIntent.RetryDevices -> loadDevices(force = true)
         }
     }
 
@@ -87,7 +99,10 @@ internal class SyncStatusViewModel(
             // бы на простом тапе по тумблеру. Экран следует за store, поэтому
             // при неудаче переключатель остаётся в прежнем положении.
             val applied = runCatching { settings.setOnline(online) }.isSuccess
-            if (applied && !online) _effect.send(SyncEffect.SyncPaused)
+            if (!applied) return@launch
+            // Подтверждение нужно в обе стороны: без него пользователь не
+            // понимает, применилось ли переключение.
+            _effect.send(if (online) SyncEffect.SyncResumed else SyncEffect.SyncPaused)
         }
     }
 
@@ -99,22 +114,62 @@ internal class SyncStatusViewModel(
         }
     }
 
-    private fun loadDevices() {
-        if (devicesLoaded || deviceDirectory == null) return
-        devicesLoaded = true
+    /**
+     * Загружает каталог устройств.
+     *
+     * Загрузка повторяется: сразу после входа сессия и сеть ещё «прогреваются»,
+     * и одиночный сбой оставлял экран с пустым списком до перезапуска
+     * приложения. Пустой ответ считается ошибкой: у аккаунта всегда есть хотя
+     * бы текущее устройство, поэтому «пусто» — это не «устройств нет».
+     */
+    private fun loadDevices(force: Boolean = false) {
+        val directory = deviceDirectory ?: return
+        if (devicesLoading) return
+        if (!force && devicesLoadedOnce) return
+        devicesLoading = true
         viewModelScope.launch {
-            _state.update { it.copy(isLoadingDevices = true) }
-            val devices = deviceDirectory.devices().map { device ->
-                SyncDeviceUi(
-                    id = device.id,
-                    name = device.name,
-                    icon = device.icon,
-                    isCurrent = device.isCurrent,
-                )
-            }
-            _state.update { state ->
-                state.copy(devices = devices, isLoadingDevices = false)
+            try {
+                _state.update { it.copy(isLoadingDevices = true, devicesError = false) }
+                var loaded: List<SyncDeviceUi>? = null
+                var attempt = 0
+                while (loaded == null && attempt < DEVICE_LOAD_ATTEMPTS) {
+                    val devices = runCatching { directory.devices() }
+                        .getOrDefault(emptyList())
+                        .map { device ->
+                            SyncDeviceUi(
+                                id = device.id,
+                                name = device.name,
+                                icon = device.icon,
+                                isCurrent = device.isCurrent,
+                            )
+                        }
+                    if (devices.isNotEmpty()) {
+                        loaded = devices
+                    } else if (attempt < DEVICE_LOAD_ATTEMPTS - 1) {
+                        delay(DEVICE_RETRY_BASE_MILLIS * (attempt + 1))
+                    }
+                    attempt++
+                }
+                val devices = loaded.orEmpty()
+                devicesLoadedOnce = devices.isNotEmpty()
+                _state.update {
+                    it.copy(
+                        devices = devices,
+                        isLoadingDevices = false,
+                        devicesError = devices.isEmpty(),
+                    )
+                }
+            } finally {
+                devicesLoading = false
             }
         }
+    }
+
+    private companion object {
+        /** Первый запрос + два повтора: сеть после входа успевает подняться. */
+        const val DEVICE_LOAD_ATTEMPTS = 3
+
+        /** Пауза между повторами растёт линейно, чтобы не долбить сервер. */
+        const val DEVICE_RETRY_BASE_MILLIS = 1_000L
     }
 }

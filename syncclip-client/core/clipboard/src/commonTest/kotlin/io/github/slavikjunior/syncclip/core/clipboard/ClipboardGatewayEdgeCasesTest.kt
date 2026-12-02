@@ -24,11 +24,15 @@ internal class ClipboardGatewayEdgeCasesTest {
     private val clipboard = ScriptedClipboard()
     private val clock = ScriptedClock()
 
-    private fun gateway(echoWindowMillis: Long = 2_000L) = createClipboardGateway(
+    private fun gateway(
+        echoWindowMillis: Long = 2_000L,
+        duplicateWindowMillis: Long = DEFAULT_DUPLICATE_WINDOW_MILLIS,
+    ) = createClipboardGateway(
         systemClipboard = clipboard,
         clock = clock,
         echoWindowMillis = echoWindowMillis,
         maxTextBytes = 16,
+        duplicateWindowMillis = duplicateWindowMillis,
     )
 
     @Test
@@ -135,6 +139,36 @@ internal class ClipboardGatewayEdgeCasesTest {
         runCurrent()
 
         assertEquals(afterFirst, gateway.lastLocalCaptureMillis())
+    }
+
+    @Test
+    fun `deliberate re-copy of the same text is accepted after the duplicate window`() = runTest {
+        val gateway = gateway()
+        val copies = collectCopies(gateway)
+
+        clipboard.publish("hello")
+        runCurrent()
+        clock.advance(DEFAULT_DUPLICATE_WINDOW_MILLIS + 1)
+        // Пользователь скопировал тот же текст ещё раз (из другого места) —
+        // это осознанное действие, его нужно доставить на второе устройство.
+        clipboard.publish("hello")
+        runCurrent()
+
+        assertEquals(listOf("hello", "hello"), copies.map { it.text })
+    }
+
+    @Test
+    fun `duplicate copy inside the window is treated as a repeated system callback`() = runTest {
+        val gateway = gateway()
+        val copies = collectCopies(gateway)
+
+        clipboard.publish("hello")
+        runCurrent()
+        clock.advance(DEFAULT_DUPLICATE_WINDOW_MILLIS)
+        clipboard.publish("hello")
+        runCurrent()
+
+        assertEquals(1, copies.size, "двойной callback ОС не должен давать два пакета")
     }
 
     @Test

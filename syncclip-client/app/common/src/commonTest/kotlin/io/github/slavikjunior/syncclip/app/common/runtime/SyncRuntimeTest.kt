@@ -101,6 +101,9 @@ internal class SyncRuntimeTest {
         var starts = 0
         var active = 0
 
+        override val lanPeerCount: kotlinx.coroutines.flow.StateFlow<Int> =
+            kotlinx.coroutines.flow.MutableStateFlow(0)
+
         override suspend fun run() {
             starts++
             active++

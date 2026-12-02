@@ -259,6 +259,31 @@ internal class SyncTransportTest {
     }
 
     @Test
+    fun `session revoked signs the user out`() = runTest {
+        val session = RecordingSessionStore()
+        val local = SyncTransport(
+            socketFactory = factory,
+            keyProvider = keyProvider,
+            identity = identity,
+            serverPackets = outgoing,
+            incomingSink = sink,
+            settings = settings,
+            cipher = cipher,
+            clock = clock,
+            sessionStore = session,
+        )
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { local.run() }
+        runCurrent()
+
+        factory.created.single().deliver(
+            """{"type":"SESSION_REVOKED","reason":"device_removed","message":"removed"}""",
+        )
+        runCurrent()
+
+        assertTrue(session.cleared, "после отзыва сессии приложение должно вернуться на вход")
+    }
+
+    @Test
     fun `transport waits for the master password`() = runTest {
         keyProvider.value = null
 
@@ -346,4 +371,29 @@ internal class FakeSocketFactory : SyncSocketFactory {
         }
         return FakeSyncSocket().also { created += it }
     }
+}
+
+/** Хранилище сессии, которое запоминает `clear()` — FR-5.4. */
+private class RecordingSessionStore : io.github.slavikjunior.syncclip.core.datastore.SessionStore {
+
+    var cleared: Boolean = false
+        private set
+
+    override val state = kotlinx.coroutines.flow.MutableStateFlow<
+        io.github.slavikjunior.syncclip.core.datastore.SessionState,
+        >(io.github.slavikjunior.syncclip.core.datastore.SessionState.SignedOut)
+
+    override suspend fun refresh() = Unit
+
+    override suspend fun save(
+        session: io.github.slavikjunior.syncclip.core.datastore.SessionSnapshot,
+    ) = Unit
+
+    override suspend fun updateTokens(accessToken: String, refreshToken: String) = Unit
+
+    override suspend fun clear() {
+        cleared = true
+    }
+
+    override fun accessToken(): String? = null
 }

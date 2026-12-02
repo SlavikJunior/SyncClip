@@ -31,8 +31,13 @@ internal sealed interface HistoryIntent {
 
     data object DismissError : HistoryIntent
 
-    /** US-016: открыть выбор устройств. */
-    data object OpenSendTargets : HistoryIntent
+    /**
+     * US-016: открыть выбор устройств.
+     *
+     * [entryId] — отправить выбранную запись; `null` — текущий буфер обмена
+     * (кнопка живёт на экране истории, поэтому без выделения шлём буфер).
+     */
+    data class OpenSendTargets(val entryId: String? = null) : HistoryIntent
 
     data object DismissSendTargets : HistoryIntent
 
