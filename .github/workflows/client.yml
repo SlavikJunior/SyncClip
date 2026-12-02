@@ -1,0 +1,54 @@
+name: client
+
+on:
+  push:
+    paths:
+      - "syncclip-client/**"
+      - ".github/workflows/client.yml"
+  pull_request:
+    paths:
+      - "syncclip-client/**"
+      - ".github/workflows/client.yml"
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: syncclip-client
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # ubuntu-latest поставляется с предустановленным Android SDK;
+      # AGP берёт его из ANDROID_HOME, local.properties не нужен.
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Module graph
+        run: ./gradlew checkModuleDependencies --console=plain
+
+      # check включает unit-тесты всех модулей и Konsist
+      # (:core:architecture-tests). Roborazzi-верификация скриншотов в check
+      # не входит: эталоны записаны на macOS и на Linux-раннере отличаются.
+      - name: Check (unit + architecture)
+        run: ./gradlew check --console=plain
+
+      # assembleDebug ловит ошибки Android-специфичных source set'ов
+      # и манифеста, которых не видит jvm-часть check.
+      - name: Assemble Android debug
+        run: ./gradlew :app:androidApp:assembleDebug --console=plain
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: client-test-reports
+          path: |
+            syncclip-client/**/build/reports/tests
+            syncclip-client/**/build/test-results
+            syncclip-client/**/build/reports/roborazzi
+          if-no-files-found: warn
