@@ -18,7 +18,6 @@ import org.jetbrains.exposed.v1.jdbc.update
 import java.time.Instant
 import kotlin.uuid.Uuid
 
-
 internal fun JdbcTransaction.upsertFcmToken(
     id: String,
     userId: String,
@@ -32,7 +31,12 @@ internal fun JdbcTransaction.upsertFcmToken(
         // Конкурентная регистрация того же токена: чистим конфликт и повторяем
         // один раз, иначе гонка превращается в 500 (FUNC-06).
         if (!DbErrors.isUniqueViolation(e)) throw e
-        FcmTokensTable.deleteWhere { FcmTokensTable.token eq token }
+        // Удаление ограничено пользователем: чужую строку с тем же токеном
+        // (FCM-токен переиспользован на другом аккаунте) не трогаем.
+        val userUuid = Uuid.parse(userId)
+        FcmTokensTable.deleteWhere {
+            (FcmTokensTable.token eq token) and (FcmTokensTable.userId eq userUuid)
+        }
         upsertFcmTokenOnce(id, userId, deviceId, token, now)
     }
 }
@@ -46,17 +50,19 @@ private fun JdbcTransaction.upsertFcmTokenOnce(
 ) {
     val userUuid = Uuid.parse(userId)
     val deviceUuid = Uuid.parse(deviceId)
-    // Переустановка: тот же токен мог остаться за другим deviceId.
+    // Переустановка: тот же токен мог остаться за другим deviceId того же пользователя.
     FcmTokensTable.deleteWhere {
-        (FcmTokensTable.token eq token) and (FcmTokensTable.deviceId neq deviceUuid)
+        (FcmTokensTable.token eq token) and (FcmTokensTable.userId eq userUuid) and
+            (FcmTokensTable.deviceId neq deviceUuid)
     }
-    val existing = FcmTokensTable.selectAll()
-        .where {
-            (FcmTokensTable.userId eq userUuid) and (FcmTokensTable.deviceId eq deviceUuid)
-        }
-        .limit(1)
-        .map(::toRecord)
-        .firstOrNull()
+    val existing =
+        FcmTokensTable
+            .selectAll()
+            .where {
+                (FcmTokensTable.userId eq userUuid) and (FcmTokensTable.deviceId eq deviceUuid)
+            }.limit(1)
+            .map(::toRecord)
+            .firstOrNull()
     if (existing != null) {
         FcmTokensTable.update({ FcmTokensTable.id eq Uuid.parse(existing.id) }) {
             it[FcmTokensTable.token] = token
@@ -79,28 +85,33 @@ private fun JdbcTransaction.upsertFcmTokenOnce(
  * Токены только **постоянных** устройств: гость не должен получать
  * security-события аккаунта (SEC-03/LOW-11).
  */
-internal fun JdbcTransaction.listFcmTokensForUser(userId: String, exceptDeviceId: String? = null): List<String> {
+internal fun JdbcTransaction.listFcmTokensForUser(
+    userId: String,
+    exceptDeviceId: String? = null,
+): List<String> {
     val permanent = listPermanentDeviceIds(userId)
     if (permanent.isEmpty()) return emptyList()
     val allowed = permanent.map(Uuid::parse)
     val excluded = exceptDeviceId?.let(Uuid::parse)
-    return FcmTokensTable.selectAll()
+    return FcmTokensTable
+        .selectAll()
         .where {
-            val base = (FcmTokensTable.userId eq Uuid.parse(userId)) and
-                (FcmTokensTable.deviceId inList allowed)
+            val base =
+                (FcmTokensTable.userId eq Uuid.parse(userId)) and
+                    (FcmTokensTable.deviceId inList allowed)
             if (excluded == null) base else base and (FcmTokensTable.deviceId neq excluded)
-        }
-        .map { it[FcmTokensTable.token] }
+        }.map { it[FcmTokensTable.token] }
 }
 
 internal fun JdbcTransaction.deleteFcmTokenByToken(token: String): Int =
     FcmTokensTable.deleteWhere { FcmTokensTable.token eq token }
 
-private fun toRecord(row: ResultRow): FcmTokenRecord = FcmTokenRecord(
-    id = row[FcmTokensTable.id].toString(),
-    userId = row[FcmTokensTable.userId].toString(),
-    deviceId = row[FcmTokensTable.deviceId].toString(),
-    token = row[FcmTokensTable.token],
-    createdAt = row[FcmTokensTable.createdAt].toInstantUtc(),
-    updatedAt = row[FcmTokensTable.updatedAt].toInstantUtc(),
-)
+private fun toRecord(row: ResultRow): FcmTokenRecord =
+    FcmTokenRecord(
+        id = row[FcmTokensTable.id].toString(),
+        userId = row[FcmTokensTable.userId].toString(),
+        deviceId = row[FcmTokensTable.deviceId].toString(),
+        token = row[FcmTokensTable.token],
+        createdAt = row[FcmTokensTable.createdAt].toInstantUtc(),
+        updatedAt = row[FcmTokensTable.updatedAt].toInstantUtc(),
+    )
