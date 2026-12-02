@@ -8,6 +8,7 @@ import io.github.slavikjunior.syncclip.core.datastore.AutoStart
 import io.github.slavikjunior.syncclip.core.datastore.ClipboardSettingsStore
 import io.github.slavikjunior.syncclip.core.datastore.HistoryLimitsRules
 import io.github.slavikjunior.syncclip.core.datastore.NotificationSettings
+import io.github.slavikjunior.syncclip.core.platform.AppLog
 import io.github.slavikjunior.syncclip.core.platform.BiometricAuthenticator
 import io.github.slavikjunior.syncclip.core.platform.DocumentGateway
 import io.github.slavikjunior.syncclip.core.platform.FailureLog
@@ -81,6 +82,7 @@ internal class DeviceManagementViewModel(
     private var pauseObserved = false
 
     fun handleIntent(intent: DeviceIntent) {
+        AppLog.d(SECTION, "intent", "type" to intent::class.simpleName)
         when (intent) {
             DeviceIntent.Load -> load()
             DeviceIntent.RetryPending -> retryPending()
@@ -133,7 +135,11 @@ internal class DeviceManagementViewModel(
     }
 
     private fun saveHistoryLimits() {
-        val store = settings ?: return
+        val store = settings
+        if (store == null) {
+            AppLog.w(SECTION, "saveHistoryLimits ignored: settings store missing")
+            return
+        }
         val current = _state.value
         val entries = current.maxEntriesInput.trim().toIntOrNull()
         val ttlHours = current.ttlHoursInput.trim().toIntOrNull()
@@ -147,17 +153,36 @@ internal class DeviceManagementViewModel(
             entries == null || ttlHours == null || maxBytes == null ||
             !HistoryLimitsRules.validate(entries, ttlHours, maxBytes)
         ) {
+            AppLog.w(
+                SECTION,
+                "saveHistoryLimits rejected",
+                "entries" to entries,
+                "ttlHours" to ttlHours,
+                "maxBytesMb" to maxBytesMb,
+            )
             _state.update { it.copy(limitsError = Res.string.settings_limits_error) }
             return
         }
 
         viewModelScope.launch {
+            AppLog.i(
+                SECTION,
+                "saveHistoryLimits start",
+                "entries" to entries,
+                "ttlHours" to ttlHours,
+                "maxBytes" to maxBytes,
+            )
             _state.update { it.copy(isLimitsSaving = true) }
             // Сбой записи DataStore (диск заполнен, файл повреждён) — это
             // «не сохранилось», а не падение приложения: исключение из
             // viewModelScope уронило бы экран.
             val applied = runCatching { store.setHistoryLimits(entries, ttlHours, maxBytes) }
                 .getOrDefault(false)
+            if (applied) {
+                AppLog.i(SECTION, "saveHistoryLimits applied")
+            } else {
+                AppLog.w(SECTION, "saveHistoryLimits not applied")
+            }
             _state.update {
                 it.copy(
                     isLimitsSaving = false,
@@ -173,6 +198,13 @@ internal class DeviceManagementViewModel(
     private suspend fun loadHistoryLimits() {
         val store = settings ?: return
         val limits = store.current()
+        AppLog.d(
+            SECTION,
+            "history limits loaded",
+            "entries" to limits.maxEntries,
+            "ttlHours" to limits.ttlHours,
+            "maxBytes" to limits.maxBytes,
+        )
         _state.update {
             it.copy(
                 maxEntriesInput = limits.maxEntries.toString(),
@@ -183,11 +215,17 @@ internal class DeviceManagementViewModel(
     }
 
     private fun toggleAutoStart() {
-        val controller = autoStart ?: return
+        val controller = autoStart
+        if (controller == null) {
+            AppLog.w(SECTION, "toggleAutoStart ignored: controller missing")
+            return
+        }
         val target = !_state.value.autoStartEnabled
+        AppLog.i(SECTION, "toggleAutoStart start", "target" to target)
         viewModelScope.launch {
             _state.update { it.copy(isAutoStartBusy = true) }
             val applied = controller.setEnabled(target)
+            AppLog.i(SECTION, "toggleAutoStart result", "target" to target, "applied" to applied)
             _state.update {
                 it.copy(
                     autoStartEnabled = if (applied) target else it.autoStartEnabled,
@@ -199,6 +237,7 @@ internal class DeviceManagementViewModel(
 
     private fun load() {
         viewModelScope.launch {
+            AppLog.i(SECTION, "load start")
             _state.update { it.copy(isLoading = true) }
             // Сбой фоновой отправки отложенных изменений не должен мешать
             // показать экран: загрузка каталога и лимитов важнее.
@@ -210,10 +249,12 @@ internal class DeviceManagementViewModel(
             observePause()
             val result = repository.loadDevices()
             result.onSuccess { devices ->
+                AppLog.i(SECTION, "load done", "devices" to devices.size)
                 // Ошибка прошлой попытки больше не актуальна: баннер
                 // оставался на экране и после успешной перезагрузки.
                 _state.update { it.copy(devices = devices, isLoading = false, error = null) }
             }.onFailure {
+                AppLog.w(SECTION, "load failed", "type" to it::class.simpleName, "message" to it.message)
                 _state.update {
                     it.copy(
                         isLoading = false,
@@ -239,6 +280,7 @@ internal class DeviceManagementViewModel(
                 // Ошибка чтения счётчика — не повод падать: показываем прежнее.
                 .catch { error -> FailureLog.report("DeviceManagementViewModel.pendingCount", error) }
                 .collect { count ->
+                    AppLog.d(SECTION, "pending count changed", "count" to count)
                     _state.update { it.copy(pendingCount = count) }
                 }
         }
@@ -246,8 +288,12 @@ internal class DeviceManagementViewModel(
 
     private suspend fun loadAutoStart() {
         val controller = autoStart ?: return
-        if (!controller.isSupported) return
+        if (!controller.isSupported) {
+            AppLog.d(SECTION, "autoStart unsupported")
+            return
+        }
         val enabled = controller.isEnabled()
+        AppLog.d(SECTION, "autoStart loaded", "enabled" to enabled)
         _state.update {
             it.copy(autoStartSupported = true, autoStartEnabled = enabled)
         }
@@ -255,6 +301,7 @@ internal class DeviceManagementViewModel(
 
     private fun retryPending() {
         viewModelScope.launch {
+            AppLog.i(SECTION, "retryPending start")
             // Сбой отправки — не повод падать по кнопке «Повторить»:
             // очередь остаётся, пользователь может попробовать ещё раз.
             ignoreFailure("DeviceManagementViewModel.retryPending") { repository.flushPending() }
@@ -263,7 +310,12 @@ internal class DeviceManagementViewModel(
     }
 
     private fun openRename(deviceId: String) {
-        val device = _state.value.devices.firstOrNull { it.id == deviceId } ?: return
+        val device = _state.value.devices.firstOrNull { it.id == deviceId }
+        if (device == null) {
+            AppLog.w(SECTION, "openRename ignored: device not found", "device" to deviceId)
+            return
+        }
+        AppLog.d(SECTION, "openRename", "device" to deviceId)
         _state.update {
             it.copy(
                 editingDeviceId = deviceId,
@@ -276,9 +328,14 @@ internal class DeviceManagementViewModel(
     private fun save() {
         viewModelScope.launch {
             val current = _state.value
-            val id = current.editingDeviceId ?: return@launch
+            val id = current.editingDeviceId
+            if (id == null) {
+                AppLog.w(SECTION, "save ignored: no editing device")
+                return@launch
+            }
             val name = validateName(current.draftName)
             if (name.isFailure) {
+                AppLog.w(SECTION, "save rejected: invalid name", "device" to id, "name" to AppLog.length(current.draftName))
                 val message = when (name.exceptionOrNull()) {
                     is DeviceNameError -> Res.string.settings_error_invalid_name
                     else -> Res.string.settings_error_invalid_name
@@ -287,8 +344,10 @@ internal class DeviceManagementViewModel(
                 return@launch
             }
 
+            AppLog.i(SECTION, "save start", "device" to id)
             val result = repository.updateDevice(id, name.getOrNull(), current.draftIcon)
             result.onSuccess { updated ->
+                AppLog.i(SECTION, "save applied", "device" to id)
                 _state.update { state ->
                     state.copy(
                         devices = state.devices.map { if (it.id == id) updated else it },
@@ -297,6 +356,7 @@ internal class DeviceManagementViewModel(
                 }
                 _effect.send(DeviceEffect.ShowMessage(Res.string.settings_update_saved))
             }.onFailure {
+                AppLog.w(SECTION, "save queued after failure", "device" to id, "type" to it::class.simpleName, "message" to it.message)
                 _state.update { it.copy(editingDeviceId = null) }
                 _effect.send(DeviceEffect.ShowMessage(Res.string.settings_update_queued))
             }
@@ -311,17 +371,31 @@ internal class DeviceManagementViewModel(
      * из списка — каталог больше не показывает «фантомные» устройства.
      */
     private fun openRemoveDevice(deviceId: String) {
-        val device = _state.value.devices.firstOrNull { it.id == deviceId } ?: return
-        if (device.isCurrent) return
+        val device = _state.value.devices.firstOrNull { it.id == deviceId }
+        if (device == null) {
+            AppLog.w(SECTION, "openRemoveDevice ignored: device not found", "device" to deviceId)
+            return
+        }
+        if (device.isCurrent) {
+            AppLog.i(SECTION, "openRemoveDevice ignored: current device", "device" to deviceId)
+            return
+        }
+        AppLog.d(SECTION, "openRemoveDevice", "device" to deviceId)
         _state.update { it.copy(removeDevice = device) }
     }
 
     private fun confirmRemoveDevice() {
         viewModelScope.launch {
-            val device = _state.value.removeDevice ?: return@launch
+            val device = _state.value.removeDevice
+            if (device == null) {
+                AppLog.w(SECTION, "confirmRemoveDevice ignored: no dialog")
+                return@launch
+            }
+            AppLog.i(SECTION, "confirmRemoveDevice start", "device" to device.id)
             _state.update { it.copy(isRemoving = true) }
             val result = repository.deleteDevice(device.id)
             if (result.isSuccess) {
+                AppLog.i(SECTION, "confirmRemoveDevice removed", "device" to device.id)
                 _state.update { state ->
                     state.copy(
                         devices = state.devices.filterNot { it.id == device.id },
@@ -331,6 +405,13 @@ internal class DeviceManagementViewModel(
                 }
                 _effect.send(DeviceEffect.ShowMessage(Res.string.settings_device_removed))
             } else {
+                AppLog.w(
+                    SECTION,
+                    "confirmRemoveDevice failed",
+                    "device" to device.id,
+                    "type" to result.exceptionOrNull()?.let { it::class.simpleName },
+                    "message" to result.exceptionOrNull()?.message,
+                )
                 _state.update { it.copy(removeDevice = null, isRemoving = false) }
                 _effect.send(DeviceEffect.ShowMessage(Res.string.settings_device_remove_failed))
             }
@@ -347,8 +428,21 @@ internal class DeviceManagementViewModel(
      */
     private suspend fun loadAppPreferences() {
         val store = appSettings ?: return
-        val current = runCatching { store.current() }.getOrNull() ?: AppSettings()
+        val current = runCatching { store.current() }.getOrElse {
+            AppLog.w(SECTION, "app preferences read failed, using defaults", "type" to it::class.simpleName)
+            AppSettings()
+        }
         val authenticator = biometrics
+        AppLog.d(
+            SECTION,
+            "app preferences loaded",
+            "autoClearSensitive" to current.autoClearSensitive,
+            "biometricLock" to current.security.biometricLock,
+            "biometricTimeout" to current.security.timeoutMinutes,
+            "privacyMode" to current.privacyMode,
+            "sessionTimeoutMinutes" to current.sessionTimeoutMinutes,
+            "biometricAvailable" to (authenticator?.isAvailable == true),
+        )
         _state.update {
             it.copy(
                 notifications = current.notifications,
@@ -370,7 +464,11 @@ internal class DeviceManagementViewModel(
     }
 
     private fun toggleNotification(kind: NotificationKind) {
-        val store = appSettings ?: return
+        val store = appSettings
+        if (store == null) {
+            AppLog.w(SECTION, "toggleNotification ignored: settings store missing")
+            return
+        }
         val current = _state.value.notifications
         val updated = when (kind) {
             NotificationKind.NEW_COPIES -> current.copy(newCopies = !current.newCopies)
@@ -379,25 +477,44 @@ internal class DeviceManagementViewModel(
             NotificationKind.SOUND -> current.copy(sound = !current.sound)
             NotificationKind.VIBRATION -> current.copy(vibration = !current.vibration)
         }
+        AppLog.i(SECTION, "toggleNotification start", "kind" to kind, "updated" to updated)
         viewModelScope.launch {
             val applied = runCatching { store.setNotifications(updated) }.isSuccess
-            if (applied) _state.update { it.copy(notifications = updated) }
+            if (applied) {
+                _state.update { it.copy(notifications = updated) }
+            } else {
+                AppLog.w(SECTION, "toggleNotification not applied", "kind" to kind)
+            }
         }
     }
 
     private fun toggleAutoClearSensitive() {
-        val store = appSettings ?: return
+        val store = appSettings
+        if (store == null) {
+            AppLog.w(SECTION, "toggleAutoClearSensitive ignored: settings store missing")
+            return
+        }
         val target = !_state.value.autoClearSensitive
+        AppLog.i(SECTION, "toggleAutoClearSensitive start", "target" to target)
         viewModelScope.launch {
             val applied = runCatching { store.setAutoClearSensitive(target) }.isSuccess
-            if (applied) _state.update { it.copy(autoClearSensitive = target) }
+            if (applied) {
+                _state.update { it.copy(autoClearSensitive = target) }
+            } else {
+                AppLog.w(SECTION, "toggleAutoClearSensitive not applied", "target" to target)
+            }
         }
     }
 
     private fun toggleBiometricLock() {
-        val store = appSettings ?: return
+        val store = appSettings
+        if (store == null) {
+            AppLog.w(SECTION, "toggleBiometricLock ignored: settings store missing")
+            return
+        }
         val authenticator = biometrics
         if (authenticator?.isAvailable != true) {
+            AppLog.w(SECTION, "toggleBiometricLock ignored: biometrics unavailable")
             viewModelScope.launch {
                 _effect.send(
                     DeviceEffect.ShowMessage(Res.string.settings_biometric_unavailable),
@@ -407,10 +524,14 @@ internal class DeviceManagementViewModel(
         }
         val target = !_state.value.biometricLock
         val timeout = _state.value.biometricTimeoutMinutes
+        AppLog.i(SECTION, "toggleBiometricLock start", "target" to target, "timeout" to timeout)
         viewModelScope.launch {
             val applied = runCatching { store.setBiometricLock(target, timeout) }
                 .getOrDefault(false)
-            if (!applied) return@launch
+            if (!applied) {
+                AppLog.w(SECTION, "toggleBiometricLock not applied", "target" to target)
+                return@launch
+            }
             ignoreFailure("DeviceManagementViewModel.enableBiometrics") {
                 authenticator.configure(target, timeout)
             }
@@ -419,12 +540,20 @@ internal class DeviceManagementViewModel(
     }
 
     private fun setBiometricTimeout(minutes: Int) {
-        val store = appSettings ?: return
+        val store = appSettings
+        if (store == null) {
+            AppLog.w(SECTION, "setBiometricTimeout ignored: settings store missing")
+            return
+        }
         val enabled = _state.value.biometricLock
+        AppLog.i(SECTION, "setBiometricTimeout start", "minutes" to minutes, "enabled" to enabled)
         viewModelScope.launch {
             val applied = runCatching { store.setBiometricLock(enabled, minutes) }
                 .getOrDefault(false)
-            if (!applied) return@launch
+            if (!applied) {
+                AppLog.w(SECTION, "setBiometricTimeout not applied", "minutes" to minutes)
+                return@launch
+            }
             ignoreFailure("DeviceManagementViewModel.biometricTimeout") {
                 biometrics?.configure(enabled, minutes)
             }
@@ -433,11 +562,20 @@ internal class DeviceManagementViewModel(
     }
 
     private fun exportHistory(format: ArchiveFormat) {
-        val service = archive ?: return
+        val service = archive
+        if (service == null) {
+            AppLog.w(SECTION, "exportHistory ignored: archive service missing")
+            return
+        }
+        AppLog.i(SECTION, "exportHistory start", "format" to format)
         viewModelScope.launch {
             _state.update { it.copy(exportDialogVisible = false, isArchiveBusy = true) }
             val outcome = runCatching { service.export(format) }
-                .getOrElse { ArchiveExportOutcome.Failed }
+                .getOrElse {
+                    AppLog.w(SECTION, "exportHistory crashed", "type" to it::class.simpleName, "message" to it.message)
+                    ArchiveExportOutcome.Failed
+                }
+            AppLog.i(SECTION, "exportHistory outcome", "outcome" to outcome::class.simpleName)
             _state.update { it.copy(isArchiveBusy = false) }
             when (outcome) {
                 is ArchiveExportOutcome.Saved -> {
@@ -462,11 +600,20 @@ internal class DeviceManagementViewModel(
     }
 
     private fun importHistory() {
-        val service = archive ?: return
+        val service = archive
+        if (service == null) {
+            AppLog.w(SECTION, "importHistory ignored: archive service missing")
+            return
+        }
+        AppLog.i(SECTION, "importHistory start")
         viewModelScope.launch {
             _state.update { it.copy(isArchiveBusy = true) }
             val outcome = runCatching { service.import() }
-                .getOrElse { ArchiveImportOutcome.Failed }
+                .getOrElse {
+                    AppLog.w(SECTION, "importHistory crashed", "type" to it::class.simpleName, "message" to it.message)
+                    ArchiveImportOutcome.Failed
+                }
+            AppLog.i(SECTION, "importHistory outcome", "outcome" to outcome::class.simpleName)
             _state.update { it.copy(isArchiveBusy = false) }
             when (outcome) {
                 is ArchiveImportOutcome.Imported -> _effect.send(
@@ -495,41 +642,73 @@ internal class DeviceManagementViewModel(
     // ---- Phase 3: приватность, сессия, пауза, категории, гостевой доступ ----
 
     private fun togglePrivacyMode() {
-        val store = appSettings ?: return
+        val store = appSettings
+        if (store == null) {
+            AppLog.w(SECTION, "togglePrivacyMode ignored: settings store missing")
+            return
+        }
         val target = !_state.value.privacyMode
+        AppLog.i(SECTION, "togglePrivacyMode start", "target" to target)
         viewModelScope.launch {
             val applied = runCatching { store.setPrivacyMode(target) }.isSuccess
-            if (applied) _state.update { it.copy(privacyMode = target) }
+            if (applied) {
+                _state.update { it.copy(privacyMode = target) }
+            } else {
+                AppLog.w(SECTION, "togglePrivacyMode not applied", "target" to target)
+            }
         }
     }
 
     private fun setSessionTimeout(minutes: Int) {
-        val store = appSettings ?: return
+        val store = appSettings
+        if (store == null) {
+            AppLog.w(SECTION, "setSessionTimeout ignored: settings store missing")
+            return
+        }
+        AppLog.i(SECTION, "setSessionTimeout start", "minutes" to minutes)
         viewModelScope.launch {
             val applied = runCatching { store.setSessionTimeoutMinutes(minutes) }
                 .getOrDefault(false)
-            if (applied) _state.update { it.copy(sessionTimeoutMinutes = minutes) }
+            if (applied) {
+                _state.update { it.copy(sessionTimeoutMinutes = minutes) }
+            } else {
+                AppLog.w(SECTION, "setSessionTimeout not applied", "minutes" to minutes)
+            }
         }
     }
 
     private fun pauseSync(minutes: Int) {
-        val store = settings ?: return
+        val store = settings
+        if (store == null) {
+            AppLog.w(SECTION, "pauseSync ignored: settings store missing")
+            return
+        }
         viewModelScope.launch {
             val until = nowMillis() + minutes * 60_000L
+            AppLog.i(SECTION, "pauseSync start", "minutes" to minutes, "until" to until)
             val applied = runCatching { store.setPauseUntil(until) }.isSuccess
             if (applied) {
                 _state.update { it.copy(pauseUntilMillis = until, isPaused = true) }
                 _effect.send(DeviceEffect.ShowMessage(Res.string.settings_pause_started))
+            } else {
+                AppLog.w(SECTION, "pauseSync not applied", "until" to until)
             }
         }
     }
 
     private fun resumeSync() {
-        val store = settings ?: return
+        val store = settings
+        if (store == null) {
+            AppLog.w(SECTION, "resumeSync ignored: settings store missing")
+            return
+        }
         viewModelScope.launch {
+            AppLog.i(SECTION, "resumeSync start")
             val applied = runCatching { store.clearPause() }.isSuccess
             if (applied) {
                 _state.update { it.copy(pauseUntilMillis = null, isPaused = false) }
+            } else {
+                AppLog.w(SECTION, "resumeSync not applied")
             }
         }
     }
@@ -543,10 +722,12 @@ internal class DeviceManagementViewModel(
                 .catch { error -> FailureLog.report("DeviceManagementViewModel.pause", error) }
                 .collect { current ->
                     val until = current.pauseUntilMillis
+                    val paused = until != null && until > nowMillis()
+                    AppLog.d(SECTION, "pause state changed", "until" to until, "paused" to paused, "online" to current.isOnline)
                     _state.update {
                         it.copy(
                             pauseUntilMillis = until,
-                            isPaused = until != null && until > nowMillis(),
+                            isPaused = paused,
                         )
                     }
                 }
@@ -560,15 +741,27 @@ internal class DeviceManagementViewModel(
         viewModelScope.launch {
             store.observe()
                 .catch { error -> FailureLog.report("DeviceManagementViewModel.categories", error) }
-                .collect { list -> _state.update { it.copy(categories = list) } }
+                .collect { list ->
+                    AppLog.d(SECTION, "categories changed", "count" to list.size)
+                    _state.update { it.copy(categories = list) }
+                }
         }
     }
 
     private fun createCategory() {
-        val store = categories ?: return
+        val store = categories
+        if (store == null) {
+            AppLog.w(SECTION, "createCategory ignored: category repository missing")
+            return
+        }
         viewModelScope.launch {
             _state.update { it.copy(isCategoryBusy = true) }
             val created = runCatching { store.create(_state.value.categoryDraft) }.getOrNull()
+            if (created == null) {
+                AppLog.w(SECTION, "createCategory failed")
+            } else {
+                AppLog.i(SECTION, "createCategory done", "category" to created.id)
+            }
             _state.update {
                 it.copy(
                     isCategoryBusy = false,
@@ -587,15 +780,26 @@ internal class DeviceManagementViewModel(
     }
 
     private fun deleteCategory(id: String) {
-        val store = categories ?: return
+        val store = categories
+        if (store == null) {
+            AppLog.w(SECTION, "deleteCategory ignored: category repository missing")
+            return
+        }
         // Пресеты пересоздаются при подписке на каталог, поэтому удаление —
         // пустая трата связей с записями.
-        if (_state.value.categories.firstOrNull { it.id == id }?.isPreset == true) return
+        if (_state.value.categories.firstOrNull { it.id == id }?.isPreset == true) {
+            AppLog.i(SECTION, "deleteCategory ignored: preset", "category" to id)
+            return
+        }
         viewModelScope.launch {
             // Категория удаляется вместе со связями; записи истории остаются.
             // Список меняем только после успешного удаления: при сбое
             // оптимистичное скрытие выглядело как «удалилось» до перезапуска.
-            if (runCatching { store.delete(id) }.isFailure) return@launch
+            if (runCatching { store.delete(id) }.isFailure) {
+                AppLog.w(SECTION, "deleteCategory failed", "category" to id)
+                return@launch
+            }
+            AppLog.i(SECTION, "deleteCategory done", "category" to id)
             _state.update { current ->
                 current.copy(categories = current.categories.filterNot { it.id == id })
             }
@@ -603,20 +807,31 @@ internal class DeviceManagementViewModel(
     }
 
     private fun openGuestDialog() {
-        val invites = guestInvites ?: return
+        val invites = guestInvites
+        if (invites == null) {
+            AppLog.w(SECTION, "openGuestDialog ignored: guest invites missing")
+            return
+        }
         viewModelScope.launch {
+            AppLog.i(SECTION, "openGuestDialog start")
             _state.update { it.copy(isGuestBusy = true, guestError = null) }
             val invite = runCatching { invites.createInvite() }.getOrNull()
             if (invite == null) {
+                AppLog.w(SECTION, "openGuestDialog failed")
                 _state.update {
                     it.copy(isGuestBusy = false, guestError = Res.string.settings_guest_error)
                 }
                 return@launch
             }
+            AppLog.i(SECTION, "openGuestDialog done")
             _state.update {
                 it.copy(isGuestBusy = false, guestInvite = invite)
             }
         }
+    }
+
+    private companion object {
+        const val SECTION = "DeviceManagementVM"
     }
 }
 

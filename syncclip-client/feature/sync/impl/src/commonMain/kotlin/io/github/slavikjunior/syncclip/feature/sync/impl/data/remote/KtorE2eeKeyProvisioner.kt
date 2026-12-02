@@ -3,6 +3,7 @@ package io.github.slavikjunior.syncclip.feature.sync.impl.data.remote
 import io.github.slavikjunior.syncclip.core.datastore.E2eeLockoutStore
 import io.github.slavikjunior.syncclip.core.datastore.SessionState
 import io.github.slavikjunior.syncclip.core.datastore.SessionStore
+import io.github.slavikjunior.syncclip.core.platform.AppLog
 import io.github.slavikjunior.syncclip.feature.sync.api.E2eeKeyProvisioner
 import io.github.slavikjunior.syncclip.feature.sync.api.E2eeUnlockResult
 import io.github.slavikjunior.syncclip.shared.crypto.CryptoException
@@ -20,6 +21,7 @@ import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
+import kotlin.time.TimeSource
 import kotlinx.serialization.json.Json
 
 /**
@@ -48,22 +50,33 @@ internal class KtorE2eeKeyProvisioner(
 
     override suspend fun unlock(masterPassword: String): E2eeUnlockResult {
         val userId = (session.state.value as? SessionState.SignedIn)?.session?.userId
-            ?: return E2eeUnlockResult.Unavailable("session is not signed in")
+        if (userId == null) {
+            AppLog.w("E2eeUnlock", "unlock rejected: no session")
+            return E2eeUnlockResult.Unavailable("session is not signed in")
+        }
+        AppLog.i("E2eeUnlock", "unlock start", "userId" to userId, "iterations" to iterations)
 
         val now = clock()
         lockout?.current()?.let { state ->
             if (state.isLocked(now)) {
                 // Запрос не отправляем: сервер всё равно ответит 403.
-                return E2eeUnlockResult.Locked(state.remainingSeconds(now))
+                val remaining = state.remainingSeconds(now)
+                AppLog.w("E2eeUnlock", "locally locked", "remainingSeconds" to remaining)
+                return E2eeUnlockResult.Locked(remaining)
             }
         }
 
+        val started = TimeSource.Monotonic.markNow()
         val key = Pbkdf2.deriveKey(masterPassword, salt = userId, iterations = iterations)
+        AppLog.d("E2eeUnlock", "key derived", "elapsedMs" to started.elapsedNow().inWholeMilliseconds)
         return try {
-            whenCanary(key, allowEnroll = true, nowMillis = now)
+            whenCanary(key, allowEnroll = true, nowMillis = now).also { result ->
+                AppLog.i("E2eeUnlock", "unlock result", "result" to result::class.simpleName)
+            }
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (error: Exception) {
+            AppLog.w("E2eeUnlock", "unlock failed", "type" to error::class.simpleName, "message" to error.message)
             E2eeUnlockResult.Unavailable(error.message ?: "network error")
         }
     }
@@ -75,20 +88,29 @@ internal class KtorE2eeKeyProvisioner(
     ): E2eeUnlockResult {
         val response = client.get("$CANARY_PATH")
         val body = response.bodyAsText()
+        AppLog.d("E2eeUnlock", "canary fetched", "status" to response.status.value, "allowEnroll" to allowEnroll)
         if (response.status.value == 404 && allowEnroll) {
+            AppLog.i("E2eeUnlock", "canary missing: enrolling first device")
             return enroll(key)
         }
         if (!response.status.isSuccess()) {
+            AppLog.w("E2eeUnlock", "canary unavailable", "status" to response.status.value)
             return E2eeUnlockResult.Unavailable("HTTP ${response.status.value}")
         }
 
         val encrypted = runCatching {
             json.decodeFromString<CanaryDto>(body).encryptedCanary
-        }.getOrNull() ?: return E2eeUnlockResult.Unavailable("malformed canary")
+        }.getOrNull()
+        if (encrypted == null) {
+            AppLog.w("E2eeUnlock", "malformed canary payload")
+            return E2eeUnlockResult.Unavailable("malformed canary")
+        }
 
         val canary = try {
             cipher.decrypt(encrypted, key)
         } catch (_: CryptoException) {
+            // Неверный мастер-пароль: расшифровка не даёт валидный GCM-тег.
+            AppLog.i("E2eeUnlock", "canary decrypt failed: wrong password")
             null
         }
         return if (canary?.startsWith(CANARY_PREFIX) == true) {
@@ -106,6 +128,7 @@ internal class KtorE2eeKeyProvisioner(
             contentType(ContentType.Application.Json)
             setBody(CanaryDto(encryptedCanary = cipher.encrypt(canary, key)))
         }
+        AppLog.i("E2eeUnlock", "canary enroll response", "status" to response.status.value)
         return when {
             response.status.isSuccess() -> {
                 lockout?.clear()
@@ -118,7 +141,9 @@ internal class KtorE2eeKeyProvisioner(
     }
 
     private suspend fun onFailedAttempt(nowMillis: Long): E2eeUnlockResult =
-        when (val report = reportAttempt(success = false)) {
+        when (val report = reportAttempt(success = false).also {
+            AppLog.i("E2eeUnlock", "failed attempt reported", "report" to it::class.simpleName)
+        }) {
             is AttemptReport.Counted -> {
                 lockout?.recordAttempt(report.remaining)
                 E2eeUnlockResult.InvalidPassword(report.remaining)

@@ -5,6 +5,7 @@ import io.github.slavikjunior.syncclip.core.clipboard.ClipboardLimits
 import io.github.slavikjunior.syncclip.core.clipboard.EpochClock
 import io.github.slavikjunior.syncclip.core.datastore.AppSettingsStore
 import io.github.slavikjunior.syncclip.core.datastore.ClipboardSettingsStore
+import io.github.slavikjunior.syncclip.core.platform.AppLog
 import io.github.slavikjunior.syncclip.core.platform.IncomingClipNotifier
 import io.github.slavikjunior.syncclip.core.platform.ignoreFailure
 import io.github.slavikjunior.syncclip.feature.sync.impl.domain.model.IncomingClipboardAction
@@ -43,23 +44,38 @@ internal class DefaultClipboardIncomingSink(
     override suspend fun receive(packet: IncomingClipboardPacket): IncomingClipboardAction {
         // Пустой текст не приходит от корректного клиента (отправка пустого
         // запрещена), но битый/чужой пакет не должен оставлять пустую запись.
-        if (packet.text.isBlank()) return IncomingClipboardAction.IGNORE
-
-        // Лимит 512 КиБ из NFR проверяется и на приёме: отправитель мог быть
-        // другой версии или злоумышленником, а буфер и история — наши.
-        if (ClipboardLimits.utf8Size(packet.text) > ClipboardLimits.MAX_TEXT_BYTES) {
+        if (packet.text.isBlank()) {
+            AppLog.d("Incoming", "ignore: blank", "eventId" to packet.eventId)
             return IncomingClipboardAction.IGNORE
         }
 
-        if (deduplicate(packet.eventId)) return IncomingClipboardAction.IGNORE
+        // Лимит 512 КиБ из NFR проверяется и на приёме: отправитель мог быть
+        // другой версии или злоумышленником, а буфер и история — наши.
+        val bytes = ClipboardLimits.utf8Size(packet.text)
+        if (bytes > ClipboardLimits.MAX_TEXT_BYTES) {
+            AppLog.w(
+                "Incoming",
+                "ignore: oversize",
+                "eventId" to packet.eventId,
+                "bytes" to bytes,
+                "limit" to ClipboardLimits.MAX_TEXT_BYTES,
+            )
+            return IncomingClipboardAction.IGNORE
+        }
+
+        if (deduplicate(packet.eventId)) {
+            AppLog.d("Incoming", "ignore: duplicate event", "eventId" to packet.eventId)
+            return IncomingClipboardAction.IGNORE
+        }
 
         val nowMillis = clock.nowMillis()
         val current = settings.current()
+        val lastLocalCapture = gateway.lastLocalCaptureMillis()
         val action = resolve(
             isOnline = current.isOnline,
             autoInsert = current.autoInsert,
             nowMillis = nowMillis,
-            lastLocalCaptureMillis = gateway.lastLocalCaptureMillis(),
+            lastLocalCaptureMillis = lastLocalCapture,
         )
         ignoreFailure("DefaultClipboardIncomingSink.save") {
             historyWriter.save(
@@ -73,6 +89,17 @@ internal class DefaultClipboardIncomingSink(
             ignoreFailure("DefaultClipboardIncomingSink.insert") { gateway.insert(packet.text) }
         }
         notifyIncomingCopy(packet.originDeviceId)
+        AppLog.i(
+            "Incoming",
+            "packet applied",
+            "eventId" to packet.eventId,
+            "origin" to packet.originDeviceId,
+            "action" to action,
+            "online" to current.isOnline,
+            "autoInsert" to current.autoInsert,
+            "bytes" to bytes,
+            "lastLocalCaptureMs" to lastLocalCapture,
+        )
         return action
     }
 
@@ -87,9 +114,19 @@ internal class DefaultClipboardIncomingSink(
         val target = notifier ?: return
         val enabled = runCatching {
             appSettings?.current()?.notifications?.newCopies ?: false
-        }.getOrDefault(false)
-        if (!enabled) return
-        val deviceName = runCatching { deviceDirectory?.deviceName(originDeviceId) }.getOrNull()
+        }.getOrElse { error ->
+            AppLog.w("Incoming", "notification settings read failed", "message" to error.message)
+            false
+        }
+        if (!enabled) {
+            AppLog.v("Incoming", "notification skipped: disabled")
+            return
+        }
+        val deviceName = runCatching { deviceDirectory?.deviceName(originDeviceId) }.getOrElse { error ->
+            AppLog.w("Incoming", "device name lookup failed", "message" to error.message)
+            null
+        }
+        AppLog.d("Incoming", "notification post", "deviceName" to deviceName)
         ignoreFailure("DefaultClipboardIncomingSink.notify") { target.notifyIncoming(deviceName) }
     }
 

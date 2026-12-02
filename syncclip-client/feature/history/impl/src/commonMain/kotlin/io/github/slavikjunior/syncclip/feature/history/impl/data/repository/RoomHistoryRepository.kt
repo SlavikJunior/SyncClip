@@ -6,6 +6,7 @@ import io.github.slavikjunior.syncclip.core.database.ClipboardEventDao
 import io.github.slavikjunior.syncclip.core.database.EventCategoryEntity
 import io.github.slavikjunior.syncclip.core.database.PresetCategories
 import io.github.slavikjunior.syncclip.core.database.escapeLikePattern
+import io.github.slavikjunior.syncclip.core.platform.AppLog
 import io.github.slavikjunior.syncclip.feature.history.impl.data.cache.HistoryPageCache
 import io.github.slavikjunior.syncclip.feature.history.impl.data.mapper.toDomain
 import io.github.slavikjunior.syncclip.feature.history.impl.data.mapper.toEntity
@@ -37,6 +38,15 @@ internal class RoomHistoryRepository(
         return source
             .map { entities -> entities.map { it.toDomain() } }
             .onEach { page ->
+                AppLog.d(
+                    "HistoryRepo",
+                    "page",
+                    "rows" to page.size,
+                    "query" to AppLog.length(query),
+                    "category" to categoryId,
+                    "limit" to limit,
+                    "offset" to offset,
+                )
                 if (query.isEmpty() && categoryId == null && offset == 0) {
                     pageCache.putFirstPage(limit, page)
                 }
@@ -62,6 +72,7 @@ internal class RoomHistoryRepository(
         categories.observeIdsFor(eventId)
 
     override suspend fun setCategory(eventId: String, categoryId: String, assigned: Boolean) {
+        AppLog.d("HistoryRepo", "setCategory", "entry" to eventId, "category" to categoryId, "assigned" to assigned)
         if (assigned) {
             categories.assign(EventCategoryEntity(eventId = eventId, categoryId = categoryId))
         } else {
@@ -71,21 +82,25 @@ internal class RoomHistoryRepository(
     }
 
     override suspend fun delete(id: String) {
+        AppLog.i("HistoryRepo", "delete", "entry" to id)
         dao.deleteWithAssignments(listOf(id))
         pageCache.invalidate()
     }
 
     override suspend fun restore(entry: HistoryEntry) {
+        AppLog.i("HistoryRepo", "restore", "entry" to entry.id)
         dao.upsert(entry.toEntity())
         pageCache.invalidate()
     }
 
     override suspend fun setPinned(id: String, pinned: Boolean) {
+        AppLog.d("HistoryRepo", "setPinned", "entry" to id, "pinned" to pinned)
         dao.setPinned(id, pinned)
         pageCache.invalidate()
     }
 
     override suspend fun setFavorite(id: String, favorite: Boolean) {
+        AppLog.d("HistoryRepo", "setFavorite", "entry" to id, "favorite" to favorite)
         dao.setFavorite(id, favorite)
         pageCache.invalidate()
     }
@@ -93,6 +108,7 @@ internal class RoomHistoryRepository(
     override suspend fun clearExpiredSensitive(nowMillis: Long): Int {
         val ids = dao.expiredSensitiveIds(nowMillis)
         if (ids.isEmpty()) return 0
+        AppLog.i("HistoryRepo", "clearExpiredSensitive", "count" to ids.size)
         // Записи и связи категорий удаляются одной транзакцией.
         dao.deleteWithAssignments(ids)
         pageCache.invalidate()
@@ -108,6 +124,7 @@ internal class RoomHistoryRepository(
             ids += dao.oldestUnpinnedIds((total - maxCount).coerceAtMost(EVICTION_BATCH))
         }
         if (ids.isEmpty()) return 0
+        AppLog.i("HistoryRepo", "evictExpired", "count" to ids.size, "maxCount" to maxCount)
         dao.deleteWithAssignments(ids.toList())
         pageCache.invalidate()
         return ids.size

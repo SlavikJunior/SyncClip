@@ -9,6 +9,7 @@ import io.github.slavikjunior.syncclip.core.datastore.AppSettings
 import io.github.slavikjunior.syncclip.core.datastore.AppSettingsStore
 import io.github.slavikjunior.syncclip.core.datastore.ClipboardSettings
 import io.github.slavikjunior.syncclip.core.datastore.ClipboardSettingsStore
+import io.github.slavikjunior.syncclip.core.platform.AppLog
 import io.github.slavikjunior.syncclip.core.platform.ignoreFailure
 import io.github.slavikjunior.syncclip.feature.history.impl.domain.model.HistoryEntry
 import io.github.slavikjunior.syncclip.feature.history.impl.domain.model.HistoryEntryType
@@ -79,6 +80,7 @@ internal class HistoryViewModel(
     private var requestGeneration: Int = 0
 
     init {
+        AppLog.d(SECTION, "created")
         // Сначала показываем прошлый снимок первого экрана из ОЗУ (NFR < 50 мс),
         // затем Room присылает актуальную страницу и заменяет его.
         viewModelScope.launch { showCachedPage() }
@@ -104,6 +106,13 @@ internal class HistoryViewModel(
                 .collect { result ->
                     val page = result.page
                     if (page == null) {
+                        AppLog.w(
+                            SECTION,
+                            "page load failed",
+                            "filter" to result.filter,
+                            "category" to result.categoryId,
+                            "query" to AppLog.length(result.query),
+                        )
                         _state.update {
                             it.copy(
                                 isLoading = false,
@@ -133,6 +142,17 @@ internal class HistoryViewModel(
                     consumedRows = page.size
                     hasMoreRows = page.size == PAGE_SIZE
                     val more = hasMoreRows && consumedRows < totalCount
+                    AppLog.d(
+                        SECTION,
+                        "page loaded",
+                        "rows" to page.size,
+                        "visible" to entries.size,
+                        "total" to totalCount,
+                        "hasMore" to more,
+                        "filter" to result.filter,
+                        "category" to result.categoryId,
+                        "query" to AppLog.length(result.query),
+                    )
                     _state.update { current ->
                         current.copy(
                             entries = entries,
@@ -151,6 +171,7 @@ internal class HistoryViewModel(
             repository.observeCategories()
                 .catch { emit(emptyList()) }
                 .collect { categories ->
+                    AppLog.d(SECTION, "categories changed", "count" to categories.size)
                     _state.update { it.copy(categories = categories) }
                 }
         }
@@ -170,8 +191,16 @@ internal class HistoryViewModel(
      * до следующего изменения в БД.
      */
     private suspend fun showCachedPage() {
-        if (!_state.value.isLoading) return
-        val cached = repository.cachedFirstPage(PAGE_SIZE) ?: return
+        if (!_state.value.isLoading) {
+            AppLog.v(SECTION, "cached page skipped: not loading")
+            return
+        }
+        val cached = repository.cachedFirstPage(PAGE_SIZE)
+        if (cached == null) {
+            AppLog.v(SECTION, "cached page empty")
+            return
+        }
+        AppLog.d(SECTION, "cached page shown", "rows" to cached.size)
         val devices = loadDevices()
         val entries = cached.map { entry -> entry.toUi(devices[entry.sourceDeviceId]) }
         _state.update { current ->
@@ -188,6 +217,7 @@ internal class HistoryViewModel(
     }
 
     fun handleIntent(intent: HistoryIntent) {
+        AppLog.d(SECTION, "intent", "type" to intent::class.simpleName)
         when (intent) {
             HistoryIntent.Load -> onLoad()
             is HistoryIntent.QueryChanged -> onQueryChanged(intent.query)
@@ -220,6 +250,13 @@ internal class HistoryViewModel(
             // FR-4.3: лимиты берутся из настроек; без них — значения паспорта.
             val limits = settings?.current() ?: ClipboardSettings()
             val cutoff = nowMillis - limits.ttlHours * 60L * 60L * 1000L
+            AppLog.d(
+                SECTION,
+                "maintenance",
+                "maxEntries" to limits.maxEntries,
+                "ttlHours" to limits.ttlHours,
+                "now" to nowMillis,
+            )
             // Вытеснение — обслуживание истории: его сбой не должен ронять экран.
             ignoreFailure("HistoryViewModel.evictExpired") {
                 repository.evictExpired(cutoff, limits.maxEntries)
@@ -231,6 +268,7 @@ internal class HistoryViewModel(
         requestGeneration++
         consumedRows = 0
         hasMoreRows = true
+        AppLog.d(SECTION, "query changed", "query" to AppLog.length(value), "generation" to requestGeneration)
         _state.update {
             it.copy(query = value, isLoading = true, entries = emptyList(), hasMore = false)
         }
@@ -241,6 +279,7 @@ internal class HistoryViewModel(
         requestGeneration++
         consumedRows = 0
         hasMoreRows = true
+        AppLog.d(SECTION, "filter changed", "filter" to filter, "generation" to requestGeneration)
         _state.update { it.copy(filter = filter, isLoading = true, hasMore = false) }
         _filter.update { filter }
     }
@@ -249,6 +288,7 @@ internal class HistoryViewModel(
         requestGeneration++
         consumedRows = 0
         hasMoreRows = true
+        AppLog.d(SECTION, "category changed", "category" to categoryId, "generation" to requestGeneration)
         _state.update {
             it.copy(selectedCategoryId = categoryId, isLoading = true, hasMore = false)
         }
@@ -260,8 +300,14 @@ internal class HistoryViewModel(
             val current = _state.value
             // Конец списка определяется прочитанными строками, а не числом
             // видимых записей: фильтр по типу прячет часть страницы.
-            if (current.isLoadingMore || !hasMoreRows) return@launch
-            if (consumedRows >= current.totalCount) return@launch
+            if (current.isLoadingMore || !hasMoreRows) {
+                AppLog.v(SECTION, "next page skipped", "loadingMore" to current.isLoadingMore, "hasMoreRows" to hasMoreRows)
+                return@launch
+            }
+            if (consumedRows >= current.totalCount) {
+                AppLog.v(SECTION, "next page skipped: no more rows", "consumed" to consumedRows, "total" to current.totalCount)
+                return@launch
+            }
             val generation = requestGeneration
             _state.update { it.copy(isLoadingMore = true) }
             val offset = consumedRows
@@ -277,6 +323,13 @@ internal class HistoryViewModel(
                 ).first()
             }.getOrNull()
             if (next == null || generation != requestGeneration) {
+                AppLog.w(
+                    SECTION,
+                    "next page discarded",
+                    "failed" to (next == null),
+                    "staleGeneration" to (generation != requestGeneration),
+                    "offset" to offset,
+                )
                 _state.update { it.copy(isLoadingMore = false) }
                 return@launch
             }
@@ -287,6 +340,15 @@ internal class HistoryViewModel(
             val entries = next
                 .map { entry -> entry.toUi(devices[entry.sourceDeviceId]) }
                 .filter { entry -> current.filter.matches(entry) }
+            AppLog.d(
+                SECTION,
+                "next page loaded",
+                "rows" to next.size,
+                "visible" to entries.size,
+                "offset" to offset,
+                "consumed" to consumedRows,
+                "hasMore" to more,
+            )
             _state.update { state ->
                 state.copy(
                     entries = (state.entries + entries).distinctBy { it.id },
@@ -298,6 +360,7 @@ internal class HistoryViewModel(
     }
 
     private fun onSelect(id: String, navigate: Boolean) {
+        AppLog.d(SECTION, "select", "entry" to id, "navigate" to navigate)
         _state.update { it.copy(selectedEntryId = id) }
         if (navigate) {
             viewModelScope.launch { _effect.send(HistoryEffect.NavigateToDetail(id)) }
@@ -306,10 +369,18 @@ internal class HistoryViewModel(
 
     private fun onTogglePin(id: String) {
         viewModelScope.launch {
-            val entry = _state.value.entries.firstOrNull { it.id == id } ?: return@launch
+            val entry = _state.value.entries.firstOrNull { it.id == id }
+            if (entry == null) {
+                AppLog.w(SECTION, "togglePin ignored: entry not in list", "entry" to id)
+                return@launch
+            }
             val pinned = !entry.isPinned
             // Сбой записи — состояние не меняем: список остаётся правдой БД.
-            if (runCatching { repository.setPinned(id, pinned) }.isFailure) return@launch
+            if (runCatching { repository.setPinned(id, pinned) }.isFailure) {
+                AppLog.w(SECTION, "togglePin failed", "entry" to id, "pinned" to pinned)
+                return@launch
+            }
+            AppLog.i(SECTION, "togglePin", "entry" to id, "pinned" to pinned)
             _state.update { state ->
                 val updated = state.entries.map {
                     if (it.id == id) it.copy(isPinned = pinned) else it
@@ -321,9 +392,17 @@ internal class HistoryViewModel(
 
     private fun onToggleFavorite(id: String) {
         viewModelScope.launch {
-            val entry = _state.value.entries.firstOrNull { it.id == id } ?: return@launch
+            val entry = _state.value.entries.firstOrNull { it.id == id }
+            if (entry == null) {
+                AppLog.w(SECTION, "toggleFavorite ignored: entry not in list", "entry" to id)
+                return@launch
+            }
             val favorite = !entry.isFavorite
-            if (runCatching { repository.setFavorite(id, favorite) }.isFailure) return@launch
+            if (runCatching { repository.setFavorite(id, favorite) }.isFailure) {
+                AppLog.w(SECTION, "toggleFavorite failed", "entry" to id, "favorite" to favorite)
+                return@launch
+            }
+            AppLog.i(SECTION, "toggleFavorite", "entry" to id, "favorite" to favorite)
             _state.update { state ->
                 val updated = state.entries.map {
                     if (it.id == id) it.copy(isFavorite = favorite) else it
@@ -335,9 +414,18 @@ internal class HistoryViewModel(
 
     private fun onCopy(id: String) {
         viewModelScope.launch {
-            val entry = _state.value.entries.firstOrNull { it.id == id } ?: return@launch
-            val target = gateway ?: return@launch
+            val entry = _state.value.entries.firstOrNull { it.id == id }
+            if (entry == null) {
+                AppLog.w(SECTION, "copy ignored: entry not in list", "entry" to id)
+                return@launch
+            }
+            val target = gateway
+            if (target == null) {
+                AppLog.w(SECTION, "copy ignored: clipboard gateway missing")
+                return@launch
+            }
             val copied = runCatching { target.insert(entry.text) }.isSuccess
+            AppLog.i(SECTION, "copy", "entry" to id, "text" to AppLog.fingerprint(entry.text), "copied" to copied)
             _effect.send(
                 HistoryEffect.ShowMessage(
                     if (copied) Res.string.history_copied else Res.string.history_copy_failed,
@@ -353,6 +441,7 @@ internal class HistoryViewModel(
             val entryText = entryId
                 ?.let { id -> _state.value.entries.firstOrNull { entry -> entry.id == id } }
                 ?.text
+            AppLog.d(SECTION, "openSendTargets", "entry" to entryId, "text" to AppLog.fingerprint(entryText))
             _state.update {
                 it.copy(sendDialog = SendDialogUiState(isLoading = true, text = entryText))
             }
@@ -362,10 +451,12 @@ internal class HistoryViewModel(
                 .filterNot { device -> device.isCurrent }
                 .map { device -> SendTargetUi(device.id, device.name, device.icon) }
             if (targets.isEmpty()) {
+                AppLog.w(SECTION, "openSendTargets: no other devices", "devices" to devices.size)
                 _state.update { it.copy(sendDialog = null) }
                 _effect.send(HistoryEffect.ShowMessage(Res.string.history_send_no_devices))
                 return@launch
             }
+            AppLog.d(SECTION, "openSendTargets ready", "targets" to targets.size)
             _state.update {
                 it.copy(
                     sendDialog = SendDialogUiState(
@@ -388,23 +479,39 @@ internal class HistoryViewModel(
             } else {
                 dialog.selectedIds + deviceId
             }
+            AppLog.d(SECTION, "toggleSendTarget", "device" to deviceId, "selected" to (deviceId in selected), "total" to selected.size)
             current.copy(sendDialog = dialog.copy(selectedIds = selected))
         }
     }
 
     private fun confirmSend() {
         viewModelScope.launch {
-            val dialog = _state.value.sendDialog ?: return@launch
-            if (!dialog.canSend) return@launch
+            val dialog = _state.value.sendDialog
+            if (dialog == null) {
+                AppLog.w(SECTION, "confirmSend ignored: dialog closed")
+                return@launch
+            }
+            if (!dialog.canSend) {
+                AppLog.w(SECTION, "confirmSend ignored: cannot send", "selected" to dialog.selectedIds.size)
+                return@launch
+            }
             _state.update { it.copy(sendDialog = dialog.copy(isSending = true)) }
             val text = dialog.text
                 ?: runCatching { gateway?.currentText() }.getOrNull()
             if (text.isNullOrBlank()) {
+                AppLog.w(SECTION, "confirmSend: empty text")
                 closeSendDialog(Res.string.history_send_empty)
                 return@launch
             }
             val result = sender?.send(text, dialog.selectedIds.toList())
                 ?: TargetedSendResult.Offline
+            AppLog.i(
+                SECTION,
+                "confirmSend result",
+                "result" to result,
+                "targets" to dialog.selectedIds.size,
+                "text" to AppLog.fingerprint(text),
+            )
             when (result) {
                 TargetedSendResult.Queued -> closeSendDialog(Res.string.history_sent)
                 TargetedSendResult.Offline -> closeSendDialog(Res.string.history_send_offline)
@@ -420,14 +527,23 @@ internal class HistoryViewModel(
 
     private fun onDelete(id: String) {
         viewModelScope.launch {
-            val entry = _state.value.entries.firstOrNull { it.id == id } ?: return@launch
+            val entry = _state.value.entries.firstOrNull { it.id == id }
+            if (entry == null) {
+                AppLog.w(SECTION, "delete ignored: entry not in list", "entry" to id)
+                return@launch
+            }
             // Закреплённую запись удалять нельзя: вместо тихого «ничего не
             // произошло» объясняем, что делать.
             if (entry.isPinned) {
+                AppLog.i(SECTION, "delete ignored: entry pinned", "entry" to id)
                 _effect.send(HistoryEffect.ShowMessage(Res.string.history_unpin_first))
                 return@launch
             }
-            if (runCatching { repository.delete(id) }.isFailure) return@launch
+            if (runCatching { repository.delete(id) }.isFailure) {
+                AppLog.w(SECTION, "delete failed", "entry" to id)
+                return@launch
+            }
+            AppLog.i(SECTION, "delete", "entry" to id, "text" to AppLog.fingerprint(entry.text))
             _state.update { state ->
                 state.copy(
                     entries = state.entries.filterNot { it.id == id },
@@ -440,7 +556,11 @@ internal class HistoryViewModel(
 
     private fun onRestore(entry: HistoryEntryUi) {
         viewModelScope.launch {
-            if (runCatching { repository.restore(entry.toDomain()) }.isFailure) return@launch
+            if (runCatching { repository.restore(entry.toDomain()) }.isFailure) {
+                AppLog.w(SECTION, "restore failed", "entry" to entry.id)
+                return@launch
+            }
+            AppLog.i(SECTION, "restore", "entry" to entry.id)
             _state.update { state ->
                 state.copy(
                     entries = (listOf(entry) + state.entries)
@@ -480,6 +600,7 @@ internal class HistoryViewModel(
     )
 
     private companion object {
+        const val SECTION = "HistoryVM"
         const val SEARCH_DEBOUNCE_MS = 300L
         const val PAGE_SIZE = 50
     }

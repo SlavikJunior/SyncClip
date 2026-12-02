@@ -3,6 +3,7 @@ package io.github.slavikjunior.syncclip.feature.sync.impl.presentation.state
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.slavikjunior.syncclip.core.datastore.ClipboardSettingsStore
+import io.github.slavikjunior.syncclip.core.platform.AppLog
 import io.github.slavikjunior.syncclip.core.platform.ignoreFailure
 import io.github.slavikjunior.syncclip.feature.sync.api.ClipboardCaptureStarter
 import io.github.slavikjunior.syncclip.feature.sync.impl.domain.model.SyncConnectionStatus
@@ -45,6 +46,7 @@ internal class SyncStatusViewModel(
     private var devicesLoadedOnce = false
 
     init {
+        AppLog.d(SECTION, "created")
         viewModelScope.launch {
             settings.state.collect { current ->
                 _state.update {
@@ -57,6 +59,12 @@ internal class SyncStatusViewModel(
                 // Счётчик считается по локальным захватам: исходящая очередь
                 // транспорта — однопотребительский канал, и второй подписчик
                 // «съедал» бы пакеты у доставки.
+                AppLog.d(
+                    SECTION,
+                    "local capture seen",
+                    "text" to AppLog.fingerprint(packet.text),
+                    "copiedAt" to packet.copiedAtMillis,
+                )
                 _state.update {
                     it.copy(
                         lastText = packet.text,
@@ -71,21 +79,32 @@ internal class SyncStatusViewModel(
         // исключение из его потока не может уронить подписчика.
         connection?.let { status ->
             viewModelScope.launch {
-                status.collect { value -> _state.update { it.copy(connectionStatus = value) } }
+                status.collect { value ->
+                    AppLog.state(SECTION, "connectionStatus", "value" to value)
+                    _state.update { it.copy(connectionStatus = value) }
+                }
             }
         }
         lanPeerCount?.let { peers ->
             viewModelScope.launch {
-                peers.collect { value -> _state.update { it.copy(lanPeerCount = value) } }
+                peers.collect { value ->
+                    AppLog.state(SECTION, "lanPeerCount", "value" to value)
+                    _state.update { it.copy(lanPeerCount = value) }
+                }
             }
         }
     }
 
     fun handleIntent(intent: SyncIntent) {
+        AppLog.d(SECTION, "intent", "type" to intent::class.simpleName)
         when (intent) {
             SyncIntent.ToggleOnline -> toggleOnline()
             SyncIntent.ToggleAutoInsert -> toggleAutoInsert()
-            SyncIntent.CaptureCurrent -> viewModelScope.launch { starter.captureCurrent() }
+            SyncIntent.CaptureCurrent -> {
+                AppLog.i(SECTION, "captureCurrent requested")
+                viewModelScope.launch { starter.captureCurrent() }
+            }
+
             SyncIntent.StartListening -> loadDevices()
             SyncIntent.RetryDevices -> loadDevices(force = true)
         }
@@ -99,7 +118,11 @@ internal class SyncStatusViewModel(
             // бы на простом тапе по тумблеру. Экран следует за store, поэтому
             // при неудаче переключатель остаётся в прежнем положении.
             val applied = runCatching { settings.setOnline(online) }.isSuccess
-            if (!applied) return@launch
+            if (!applied) {
+                AppLog.w(SECTION, "toggleOnline failed", "target" to online)
+                return@launch
+            }
+            AppLog.i(SECTION, "toggleOnline applied", "online" to online)
             // Подтверждение нужно в обе стороны: без него пользователь не
             // понимает, применилось ли переключение.
             _effect.send(if (online) SyncEffect.SyncResumed else SyncEffect.SyncPaused)
@@ -108,6 +131,7 @@ internal class SyncStatusViewModel(
 
     private fun toggleAutoInsert() {
         val autoInsert = !_state.value.autoInsert
+        AppLog.i(SECTION, "toggleAutoInsert", "autoInsert" to autoInsert)
         viewModelScope.launch {
             // См. [toggleOnline]: ошибка записи — не повод падать.
             ignoreFailure("SyncStatusViewModel.autoInsert") { settings.setAutoInsert(autoInsert) }
@@ -123,12 +147,23 @@ internal class SyncStatusViewModel(
      * бы текущее устройство, поэтому «пусто» — это не «устройств нет».
      */
     private fun loadDevices(force: Boolean = false) {
-        val directory = deviceDirectory ?: return
-        if (devicesLoading) return
-        if (!force && devicesLoadedOnce) return
+        val directory = deviceDirectory
+        if (directory == null) {
+            AppLog.w(SECTION, "loadDevices skipped: no device directory")
+            return
+        }
+        if (devicesLoading) {
+            AppLog.d(SECTION, "loadDevices skipped: already loading")
+            return
+        }
+        if (!force && devicesLoadedOnce) {
+            AppLog.d(SECTION, "loadDevices skipped: already loaded")
+            return
+        }
         devicesLoading = true
         viewModelScope.launch {
             try {
+                AppLog.d(SECTION, "loadDevices start", "force" to force)
                 _state.update { it.copy(isLoadingDevices = true, devicesError = false) }
                 var loaded: List<SyncDeviceUi>? = null
                 var attempt = 0
@@ -143,6 +178,13 @@ internal class SyncStatusViewModel(
                                 isCurrent = device.isCurrent,
                             )
                         }
+                    AppLog.d(
+                        SECTION,
+                        "loadDevices attempt",
+                        "attempt" to (attempt + 1),
+                        "max" to DEVICE_LOAD_ATTEMPTS,
+                        "count" to devices.size,
+                    )
                     if (devices.isNotEmpty()) {
                         loaded = devices
                     } else if (attempt < DEVICE_LOAD_ATTEMPTS - 1) {
@@ -152,6 +194,11 @@ internal class SyncStatusViewModel(
                 }
                 val devices = loaded.orEmpty()
                 devicesLoadedOnce = devices.isNotEmpty()
+                if (devices.isEmpty()) {
+                    AppLog.w(SECTION, "loadDevices failed: empty after retries", "attempts" to attempt)
+                } else {
+                    AppLog.i(SECTION, "loadDevices done", "count" to devices.size)
+                }
                 _state.update {
                     it.copy(
                         devices = devices,
@@ -166,6 +213,8 @@ internal class SyncStatusViewModel(
     }
 
     private companion object {
+        const val SECTION = "SyncStatusVM"
+
         /** Первый запрос + два повтора: сеть после входа успевает подняться. */
         const val DEVICE_LOAD_ATTEMPTS = 3
 

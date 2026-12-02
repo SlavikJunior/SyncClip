@@ -12,6 +12,7 @@ import io.github.slavikjunior.syncclip.core.lan.LanFrames
 import io.github.slavikjunior.syncclip.core.lan.LanPeer
 import io.github.slavikjunior.syncclip.core.lan.LanRawStream
 import io.github.slavikjunior.syncclip.core.lan.LanServer
+import io.github.slavikjunior.syncclip.core.platform.AppLog
 import io.github.slavikjunior.syncclip.core.platform.FailureLog
 import io.github.slavikjunior.syncclip.core.platform.ignoreFailure
 import io.github.slavikjunior.syncclip.feature.sync.api.LanTransportStarter
@@ -89,45 +90,77 @@ internal class LanSyncTransport(
 
     override suspend fun run() {
         val deviceId = identity.identity().deviceId
-        val userId = awaitUserId() ?: return
+        AppLog.i("LanTransport", "run: start", "deviceId" to deviceId)
+        val userId = awaitUserId()
+        if (userId == null) {
+            AppLog.w("LanTransport", "run: no signed-in session, exiting")
+            return
+        }
+        AppLog.d("LanTransport", "session ready", "userId" to userId, "deviceId" to deviceId)
 
         while (currentCoroutineContext().isActive) {
+            if (!settings.current().isOnline) {
+                AppLog.d("LanTransport", "waiting for online")
+            }
             settings.state.first { it.isOnline }
             val key = keyProvider.key()
             if (key == null) {
                 // Мастер-пароль ещё не введён: LAN-пакет шифровать нечем.
+                AppLog.d("LanTransport", "key missing, waiting")
                 delay(KEY_POLL_MILLIS)
                 continue
             }
 
+            AppLog.d("LanTransport", "starting lan server")
             val port = runCatching {
                 server.start { stream -> handleConnection(stream, key, deviceId) }
+            }.onFailure { error ->
+                AppLog.w(
+                    "LanTransport",
+                    "server start failed",
+                    "type" to error::class.simpleName,
+                    "message" to error.message,
+                )
             }.getOrNull()
 
             if (port == null) {
                 // Сервер не поднялся (занят порт/нет сети): всё уходит на сервер,
                 // но через [LAN_RETRY_MILLIS] пробуем поднять LAN снова — сеть
                 // могла появиться (VPN отключён, порт освободился).
+                AppLog.w("LanTransport", "lan unavailable, forwarding to server", "retryInMs" to LAN_RETRY_MILLIS)
                 forwardAllWhileOnline(LAN_RETRY_MILLIS)
                 continue
             }
+            AppLog.i("LanTransport", "lan server listening", "port" to port)
 
             val discovery = discoveryFactory.create(
                 LanAdvertisement(deviceId = deviceId, userId = userId, port = port),
             )
-            val discoveryStarted = runCatching { discovery.start() }.isSuccess
+            var discoveryError: Throwable? = null
+            val discoveryStarted = runCatching { discovery.start() }
+                .onFailure { error -> discoveryError = error }
+                .isSuccess
             if (!discoveryStarted) {
                 // mDNS недоступен (порт 5353 занят, VPN, firewall): LAN не
                 // работает, но WAN обязан продолжать получать пакеты.
+                AppLog.w(
+                    "LanTransport",
+                    "discovery start failed, forwarding to server",
+                    "type" to discoveryError?.let { it::class.simpleName },
+                    "message" to discoveryError?.message,
+                    "retryInMs" to LAN_RETRY_MILLIS,
+                )
                 ignoreFailure("LanSyncTransport.discoveryStop") { discovery.stop() }
                 ignoreFailure("LanSyncTransport.serverStop") { server.stop() }
                 forwardAllWhileOnline(LAN_RETRY_MILLIS)
                 continue
             }
+            AppLog.i("LanTransport", "discovery started", "port" to port)
             try {
                 coroutineScope {
                     launch {
                         settings.state.first { !it.isOnline }
+                        AppLog.i("LanTransport", "offline signal: leaving lan mode")
                         throw OfflineSignal()
                     }
                     // Экран синхронизации показывает именно это число: каталог
@@ -135,7 +168,7 @@ internal class LanSyncTransport(
                     // аккаунте».
                     launch {
                         discovery.peers.collect { peers ->
-                            _lanPeerCount.value = peers.count { it.deviceId != deviceId }
+                            updatePeerCount(peers.count { it.deviceId != deviceId })
                         }
                     }
                     outgoing.outgoingPackets().collect { packet ->
@@ -145,11 +178,21 @@ internal class LanSyncTransport(
             } catch (_: OfflineSignal) {
                 // Переключились в Offline: закрываем анонс и сервер (FR-2.9).
             } finally {
-                _lanPeerCount.value = 0
+                updatePeerCount(0)
+                AppLog.i("LanTransport", "lan mode stopped")
                 discovery.stop()
                 server.stop()
             }
         }
+        AppLog.w("LanTransport", "run: finished")
+    }
+
+    /** Пишет изменение числа LAN-пиров: экран и transport должны видеть одно. */
+    private fun updatePeerCount(next: Int) {
+        val previous = _lanPeerCount.value
+        if (previous == next) return
+        _lanPeerCount.value = next
+        AppLog.state("LanTransport", "peerCount", "from" to previous, "to" to next)
     }
 
     /**
@@ -161,22 +204,47 @@ internal class LanSyncTransport(
         key: ByteArray,
         deviceId: String,
     ): Boolean {
-        if (!settings.current().isOnline) return false
+        if (!settings.current().isOnline) {
+            AppLog.d("LanTransport", "dispatch skipped: offline", "eventId" to packet.eventId)
+            return false
+        }
         val peers = discovery.peers.value.filter { it.deviceId != deviceId }
         if (peers.isEmpty()) {
+            AppLog.d(
+                "LanTransport",
+                "dispatch: no peers, fallback to server",
+                "eventId" to packet.eventId,
+            )
             fallbackQueue.send(packet)
             return false
         }
 
+        val startedAt = clock.nowMillis()
         val confirmed = coroutineScope {
             peers.map { peer ->
                 async { sendToPeer(peer, packet, key, deviceId) }
             }.awaitAll()
         }
-        if (confirmed.none { it }) {
+        val confirmedCount = confirmed.count { it }
+        if (confirmedCount == 0) {
+            AppLog.w(
+                "LanTransport",
+                "dispatch: no peer acked, fallback to server",
+                "eventId" to packet.eventId,
+                "peers" to peers.size,
+                "elapsedMs" to (clock.nowMillis() - startedAt),
+            )
             fallbackQueue.send(packet)
             return false
         }
+        AppLog.i(
+            "LanTransport",
+            "dispatch: delivered over lan",
+            "eventId" to packet.eventId,
+            "peers" to peers.size,
+            "acked" to confirmedCount,
+            "elapsedMs" to (clock.nowMillis() - startedAt),
+        )
         return true
     }
 
@@ -186,7 +254,17 @@ internal class LanSyncTransport(
         key: ByteArray,
         deviceId: String,
     ): Boolean {
-        val stream = dialer.dial(peer.host, peer.port, ackTimeoutMillis) ?: return false
+        val stream = dialer.dial(peer.host, peer.port, ackTimeoutMillis)
+        if (stream == null) {
+            AppLog.d(
+                "LanTransport",
+                "dial failed",
+                "eventId" to packet.eventId,
+                "host" to peer.host,
+                "port" to peer.port,
+            )
+            return false
+        }
         return try {
             val startedAt = clock.nowMillis()
             LanFrames.write(
@@ -204,15 +282,47 @@ internal class LanSyncTransport(
             )
 
             val remaining = ackTimeoutMillis - (clock.nowMillis() - startedAt)
-            if (remaining <= 0) return false
+            if (remaining <= 0) {
+                AppLog.d(
+                    "LanTransport",
+                    "ack timeout before read",
+                    "eventId" to packet.eventId,
+                    "elapsedMs" to (clock.nowMillis() - startedAt),
+                )
+                return false
+            }
             stream.setReadTimeout(remaining)
 
-            val frame = LanFrames.read(stream) ?: return false
-            val ack = WsCodec.decode(frame) as? ServerMessage.Ack ?: return false
-            ack.eventId == packet.eventId
+            val frame = LanFrames.read(stream)
+            if (frame == null) {
+                AppLog.d("LanTransport", "no ack frame", "eventId" to packet.eventId)
+                return false
+            }
+            val ack = WsCodec.decode(frame) as? ServerMessage.Ack
+            if (ack == null) {
+                AppLog.d("LanTransport", "unexpected frame instead of ack", "eventId" to packet.eventId)
+                return false
+            }
+            val matched = ack.eventId == packet.eventId
+            AppLog.d(
+                "LanTransport",
+                "peer ack",
+                "eventId" to packet.eventId,
+                "matched" to matched,
+                "elapsedMs" to (clock.nowMillis() - startedAt),
+            )
+            matched
         } catch (cancel: CancellationException) {
             throw cancel
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            AppLog.w(
+                "LanTransport",
+                "send to peer failed",
+                "eventId" to packet.eventId,
+                "host" to peer.host,
+                "type" to error::class.simpleName,
+                "message" to error.message,
+            )
             false
         } finally {
             stream.close()
@@ -225,13 +335,27 @@ internal class LanSyncTransport(
         deviceId: String,
     ) {
         try {
-            if (!settings.current().isOnline) return
+            if (!settings.current().isOnline) {
+                AppLog.d("LanTransport", "incoming connection ignored: offline")
+                return
+            }
             // Без таймаута «подключился и молчит» держал бы корутину и сокет
             // вечно: одна такая связь на попытку — и соединения кончатся.
             stream.setReadTimeout(FRAME_READ_TIMEOUT_MILLIS)
-            val frame = LanFrames.read(stream) ?: return
-            val message = WsCodec.decode(frame) ?: return
-            if (message !is ServerMessage.SyncEvent) return
+            val frame = LanFrames.read(stream)
+            if (frame == null) {
+                AppLog.d("LanTransport", "incoming frame missing")
+                return
+            }
+            val message = WsCodec.decode(frame)
+            if (message == null) {
+                AppLog.d("LanTransport", "incoming frame undecodable", "chars" to frame.length)
+                return
+            }
+            if (message !is ServerMessage.SyncEvent) {
+                AppLog.d("LanTransport", "incoming message ignored", "type" to message::class.simpleName)
+                return
+            }
 
             val applied = processor.apply(
                 eventId = message.eventId,
@@ -248,6 +372,13 @@ internal class LanSyncTransport(
                     WsCodec.encode(ClientMessage.Ack(message.eventId, deviceId)),
                 )
             }
+            AppLog.d(
+                "LanTransport",
+                "incoming event handled",
+                "eventId" to message.eventId,
+                "origin" to message.originDeviceId,
+                "applied" to applied,
+            )
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (error: Exception) {
@@ -263,30 +394,42 @@ internal class LanSyncTransport(
      *   внешний цикл попробовал поднять LAN ещё раз.
      */
     private suspend fun forwardAllWhileOnline(retryAfterMillis: Long? = null) {
+        AppLog.d("LanTransport", "forward-all mode", "retryAfterMs" to retryAfterMillis)
         try {
             coroutineScope {
                 launch {
                     settings.state.first { !it.isOnline }
+                    AppLog.d("LanTransport", "forward-all: offline")
                     throw OfflineSignal()
                 }
                 if (retryAfterMillis != null) {
                     launch {
                         delay(retryAfterMillis)
+                        AppLog.d("LanTransport", "forward-all: retry timer fired")
                         throw LanRetrySignal()
                     }
                 }
-                outgoing.outgoingPackets().collect { packet -> fallbackQueue.send(packet) }
+                outgoing.outgoingPackets().collect { packet ->
+                    AppLog.d(
+                        "LanTransport",
+                        "forward-all: packet to server",
+                        "eventId" to packet.eventId,
+                    )
+                    fallbackQueue.send(packet)
+                }
             }
         } catch (_: OfflineSignal) {
             // Offline: отправка прекращается до возврата в Online.
         } catch (_: LanRetrySignal) {
             // Пора попробовать LAN заново.
         }
+        AppLog.d("LanTransport", "forward-all mode ended")
     }
 
     private suspend fun awaitUserId(): String? {
         while (currentCoroutineContext().isActive) {
             (session.state.value as? SessionState.SignedIn)?.let { return it.session.userId }
+            AppLog.d("LanTransport", "awaiting signed-in session", "state" to session.state.value::class.simpleName)
             delay(KEY_POLL_MILLIS)
         }
         return null

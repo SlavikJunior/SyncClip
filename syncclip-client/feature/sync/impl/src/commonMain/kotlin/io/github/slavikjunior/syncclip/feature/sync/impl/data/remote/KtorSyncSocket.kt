@@ -8,6 +8,7 @@ import io.ktor.websocket.readText
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Обёртка Ktor-сессии: наружу видны только текст и закрытие. */
 internal class KtorSyncSocket(
@@ -26,5 +27,15 @@ internal class KtorSyncSocket(
     override suspend fun close() {
         // Сессия может быть уже закрыта сервером — это штатное завершение.
         ignoreFailure("KtorSyncSocket.close") { session.close() }
+    }
+
+    override suspend fun closeDescription(): String? =
+        // Кадр закрытия обычно уже получен; короткий таймаут нужен, чтобы
+        // диагностика не подвесила обработку обрыва.
+        withTimeoutOrNull(CLOSE_DESCRIPTION_TIMEOUT_MILLIS) { session.closeReason.await() }
+            ?.let { reason -> "${reason.code}: ${reason.message}" }
+
+    private companion object {
+        const val CLOSE_DESCRIPTION_TIMEOUT_MILLIS = 500L
     }
 }

@@ -2,6 +2,7 @@ package io.github.slavikjunior.syncclip.feature.auth.impl.presentation.state
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.slavikjunior.syncclip.core.platform.AppLog
 import io.github.slavikjunior.syncclip.feature.auth.impl.domain.model.AuthFailureReason
 import io.github.slavikjunior.syncclip.feature.auth.impl.domain.model.AuthResult
 import io.github.slavikjunior.syncclip.feature.auth.impl.domain.repository.AuthRepository
@@ -33,6 +34,7 @@ internal class AuthViewModel(
     val effect: Flow<AuthEffect> = effects.receiveAsFlow()
 
     fun handleIntent(intent: AuthIntent) {
+        AppLog.d(SECTION, "intent", "type" to intent::class.simpleName)
         when (intent) {
             is AuthIntent.EmailChanged -> currentState.update {
                 it.copy(email = intent.value, failure = null)
@@ -61,21 +63,32 @@ internal class AuthViewModel(
 
     private fun joinAsGuest() {
         val snapshot = currentState.value
-        if (!snapshot.canJoinAsGuest) return
+        if (!snapshot.canJoinAsGuest) {
+            AppLog.d(SECTION, "joinAsGuest ignored: form incomplete")
+            return
+        }
+        AppLog.i(SECTION, "joinAsGuest start", "code" to AppLog.length(snapshot.guestCode))
         currentState.update { it.copy(isJoiningGuest = true, failure = null) }
         viewModelScope.launch {
             val result = runCatching { repository.joinAsGuest(snapshot.guestCode) }
-                .getOrElse { AuthResult.Failure(AuthFailureReason.UNKNOWN) }
+                .getOrElse {
+                    AppLog.w(SECTION, "joinAsGuest crashed", "type" to it::class.simpleName, "message" to it.message)
+                    AuthResult.Failure(AuthFailureReason.UNKNOWN)
+                }
             when (result) {
                 AuthResult.Success -> {
+                    AppLog.i(SECTION, "joinAsGuest success")
                     currentState.update { it.copy(isJoiningGuest = false, guestCode = "") }
+                    AppLog.d(SECTION, "effect", "type" to AuthEffect.Authenticated::class.simpleName)
                     effects.send(AuthEffect.Authenticated)
                 }
 
                 is AuthResult.Failure -> {
+                    AppLog.w(SECTION, "joinAsGuest failed", "reason" to result.reason)
                     currentState.update {
                         it.copy(isJoiningGuest = false, failure = result.reason)
                     }
+                    AppLog.d(SECTION, "effect", "type" to "ShowMessage", "reason" to result.reason)
                     effects.send(AuthEffect.ShowMessage(result.reason))
                 }
             }
@@ -84,8 +97,18 @@ internal class AuthViewModel(
 
     private fun submit() {
         val snapshot = currentState.value
-        if (!snapshot.canSubmit) return
+        if (!snapshot.canSubmit) {
+            AppLog.d(SECTION, "submit ignored: form invalid", "mode" to snapshot.mode)
+            return
+        }
 
+        AppLog.i(
+            SECTION,
+            "submit start",
+            "mode" to snapshot.mode,
+            "email" to AppLog.length(snapshot.email),
+            "password" to AppLog.length(snapshot.password),
+        )
         currentState.update { it.copy(isSubmitting = true, failure = null) }
         viewModelScope.launch {
             // Вход трогает DataStore (сохранение сессии, идентичность
@@ -96,18 +119,29 @@ internal class AuthViewModel(
                     AuthMode.SIGN_IN -> repository.signIn(snapshot.email, snapshot.password)
                     AuthMode.SIGN_UP -> repository.signUp(snapshot.email, snapshot.password)
                 }
-            }.getOrElse { AuthResult.Failure(AuthFailureReason.UNKNOWN) }
+            }.getOrElse {
+                AppLog.w(SECTION, "submit crashed", "type" to it::class.simpleName, "message" to it.message)
+                AuthResult.Failure(AuthFailureReason.UNKNOWN)
+            }
             when (result) {
                 AuthResult.Success -> {
+                    AppLog.i(SECTION, "submit success", "mode" to snapshot.mode)
                     currentState.update { it.copy(isSubmitting = false, password = "") }
+                    AppLog.d(SECTION, "effect", "type" to AuthEffect.Authenticated::class.simpleName)
                     effects.send(AuthEffect.Authenticated)
                 }
 
                 is AuthResult.Failure -> {
+                    AppLog.w(SECTION, "submit failed", "mode" to snapshot.mode, "reason" to result.reason)
                     currentState.update { it.copy(isSubmitting = false, failure = result.reason) }
+                    AppLog.d(SECTION, "effect", "type" to "ShowMessage", "reason" to result.reason)
                     effects.send(AuthEffect.ShowMessage(result.reason))
                 }
             }
         }
+    }
+
+    private companion object {
+        const val SECTION = "AuthVM"
     }
 }

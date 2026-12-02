@@ -2,6 +2,7 @@ package io.github.slavikjunior.syncclip.feature.settings.impl.presentation.state
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.slavikjunior.syncclip.core.platform.AppLog
 import io.github.slavikjunior.syncclip.core.platform.FailureLog
 import io.github.slavikjunior.syncclip.feature.settings.impl.domain.repository.HistoryInsightsRepository
 import kotlinx.coroutines.Job
@@ -34,6 +35,7 @@ internal class StatisticsViewModel(
     val effect: Flow<StatisticsEffect> = _effect.receiveAsFlow()
 
     fun handleIntent(intent: StatisticsIntent) {
+        AppLog.d(SECTION, "intent", "type" to intent::class.simpleName)
         when (intent) {
             StatisticsIntent.Load -> load()
             StatisticsIntent.FindDuplicates -> findDuplicates()
@@ -52,8 +54,14 @@ internal class StatisticsViewModel(
 
     private fun load() {
         viewModelScope.launch {
+            AppLog.d(SECTION, "load start")
             _state.update { it.copy(isLoading = true) }
             val statistics = runCatching { repository.statistics(nowMillis()) }.getOrNull()
+            if (statistics == null) {
+                AppLog.w(SECTION, "load failed")
+            } else {
+                AppLog.d(SECTION, "load done")
+            }
             _state.update {
                 it.copy(
                     statistics = statistics ?: it.statistics,
@@ -70,8 +78,14 @@ internal class StatisticsViewModel(
 
     private fun findDuplicates() {
         viewModelScope.launch {
+            AppLog.d(SECTION, "findDuplicates start")
             _state.update { it.copy(isLoading = true, expandedText = null, copies = emptyList()) }
             val duplicates = runCatching { repository.duplicates() }.getOrNull()
+            if (duplicates == null) {
+                AppLog.w(SECTION, "findDuplicates failed")
+            } else {
+                AppLog.i(SECTION, "findDuplicates done", "groups" to duplicates.size)
+            }
             _state.update {
                 it.copy(
                     duplicates = duplicates.orEmpty(),
@@ -92,17 +106,25 @@ internal class StatisticsViewModel(
         // мог прийти раньше предыдущего и показать копии чужой группы.
         expandJob?.cancel()
         if (_state.value.expandedText == text) {
+            AppLog.d(SECTION, "expandDuplicates collapse", "text" to AppLog.fingerprint(text))
             _state.update { it.copy(expandedText = null, copies = emptyList()) }
             return
         }
         expandJob = viewModelScope.launch {
             val copies = runCatching { repository.copies(text) }.getOrNull().orEmpty()
+            AppLog.d(
+                SECTION,
+                "expandDuplicates done",
+                "text" to AppLog.fingerprint(text),
+                "copies" to copies.size,
+            )
             _state.update { it.copy(expandedText = text, copies = copies) }
         }
     }
 
     private fun deleteDuplicates() {
         viewModelScope.launch {
+            AppLog.i(SECTION, "deleteDuplicates start")
             _state.update { it.copy(confirmDelete = false, isDeleting = true) }
             val removed = runCatching { repository.deleteDuplicates() }.getOrNull()
             if (removed == null) {
@@ -110,6 +132,8 @@ internal class StatisticsViewModel(
                     "StatisticsViewModel.deleteDuplicates",
                     IllegalStateException("duplicate cleanup failed"),
                 )
+            } else {
+                AppLog.i(SECTION, "deleteDuplicates done", "removed" to removed)
             }
             _state.update { it.copy(isDeleting = false) }
             if (removed != null) {
@@ -124,5 +148,9 @@ internal class StatisticsViewModel(
                 load()
             }
         }
+    }
+
+    private companion object {
+        const val SECTION = "StatisticsVM"
     }
 }

@@ -8,6 +8,7 @@ import io.github.slavikjunior.syncclip.core.datastore.ClipboardSettingsStore
 import io.github.slavikjunior.syncclip.core.datastore.DeviceIdentityStore
 import io.github.slavikjunior.syncclip.core.datastore.SessionRefresher
 import io.github.slavikjunior.syncclip.core.datastore.SessionStore
+import io.github.slavikjunior.syncclip.core.platform.AppLog
 import io.github.slavikjunior.syncclip.core.platform.FailureLog
 import io.github.slavikjunior.syncclip.core.platform.ignoreFailure
 import io.github.slavikjunior.syncclip.feature.sync.api.SyncTransportStarter
@@ -117,9 +118,22 @@ internal class SyncTransport(
 
     override suspend fun send(text: String, targetDeviceIds: List<String>): TargetedSendResult {
         if (text.isBlank() || ClipboardLimits.utf8Size(text) > ClipboardLimits.MAX_TEXT_BYTES) {
+            AppLog.d(
+                "SyncTransport",
+                "targeted send rejected: empty/oversize",
+                "targets" to targetDeviceIds.size,
+                "text" to AppLog.fingerprint(text),
+            )
             return TargetedSendResult.Empty
         }
         if (!settings.current().isOnline || status.value != SyncConnectionStatus.ONLINE) {
+            AppLog.w(
+                "SyncTransport",
+                "targeted send rejected: offline",
+                "online" to settings.current().isOnline,
+                "status" to status.value,
+                "targets" to targetDeviceIds.size,
+            )
             return TargetedSendResult.Offline
         }
         // Буфер адресных отправок заполняется только при шторме нажатий:
@@ -133,10 +147,18 @@ internal class SyncTransport(
                 targetDeviceIds = targetDeviceIds,
             ),
         )
+        AppLog.i(
+            "SyncTransport",
+            "targeted send",
+            "queued" to queued,
+            "targets" to targetDeviceIds.size,
+            "text" to AppLog.fingerprint(text),
+        )
         return if (queued) TargetedSendResult.Queued else TargetedSendResult.Offline
     }
 
     override suspend fun run() {
+        AppLog.i("SyncTransport", "run: start")
         coroutineScope {
             // Насос наполняет очередь всё время работы транспорта, включая
             // периоды Offline и переподключений. Раньше пакеты терялись, если
@@ -151,30 +173,42 @@ internal class SyncTransport(
                 pump.cancel()
             }
         }
+        AppLog.i("SyncTransport", "run: finished")
     }
 
     private suspend fun pumpOutgoing() {
         // Обычные и адресные пакеты идут в одну очередь: порядок записи в сокет
         // сохраняется, а шифрование и формат кадра не дублируются.
         merge(serverPackets.serverPackets(), targetedPackets).collect { packet ->
+            AppLog.d(
+                "SyncTransport",
+                "packet queued",
+                "eventId" to packet.eventId,
+                "targeted" to packet.targetDeviceIds.isNotEmpty(),
+                "targets" to packet.targetDeviceIds.size,
+            )
             outboundQueue.send(packet)
         }
+        AppLog.w("SyncTransport", "pumpOutgoing finished")
     }
 
     private suspend fun connectionLoop() {
         var attempt = 0
+        AppLog.d("SyncTransport", "connectionLoop: start")
         while (currentCoroutineContext().isActive) {
             // FR-2.9: в Offline соединение не держим — сервер не получает
             // входящие, а локальные события не уходят в сеть.
             if (!settings.current().isOnline) {
-                status.value = SyncConnectionStatus.OFFLINE
+                updateStatus(SyncConnectionStatus.OFFLINE, reason = "user-offline")
+                AppLog.d("SyncTransport", "waiting for online")
                 settings.state.first { it.isOnline }
+                AppLog.d("SyncTransport", "online restored")
                 continue
             }
 
             val key = keyProvider.key()
             if (key == null) {
-                status.value = SyncConnectionStatus.LOCKED
+                updateStatus(SyncConnectionStatus.LOCKED, reason = "key-missing")
                 delay(LOCK_POLL_MILLIS)
                 continue
             }
@@ -183,23 +217,33 @@ internal class SyncTransport(
             // переподключение после простоя получит 401.
             ignoreFailure("SyncTransport.refresh") { sessionRefresher?.ensureFresh() }
 
+            AppLog.d("SyncTransport", "socket open attempt", "attempt" to attempt)
             val socket = openSocket()
             if (socket == null) {
                 attempt++
-                status.value = if (attempt >= backoff.maxAttempts) {
+                val next = if (attempt >= backoff.maxAttempts) {
                     SyncConnectionStatus.SUSPENDED
                 } else {
                     SyncConnectionStatus.OFFLINE
                 }
-                delay(backoff.delayForAttempt(attempt))
+                val delayMillis = backoff.delayForAttempt(attempt)
+                updateStatus(
+                    next,
+                    reason = "connect-failed",
+                    "attempt" to attempt,
+                    "maxAttempts" to backoff.maxAttempts,
+                    "nextDelayMs" to delayMillis,
+                )
+                delay(delayMillis)
                 continue
             }
 
             // Счётчик неудач сбрасывает только соединение, прожившее достаточно
             // долго: рукопожатие, закрытое сразу, — тоже неудача (см. ниже).
-            status.value = SyncConnectionStatus.ONLINE
+            updateStatus(SyncConnectionStatus.ONLINE, reason = "connected")
             val connectedAt = timeSource.markNow()
             var revoked = false
+            var closeReason = "peer-closed"
             try {
                 val deviceId = identity.identity().deviceId
                 coroutineScope {
@@ -214,6 +258,8 @@ internal class SyncTransport(
                         settings.state.first { !it.isOnline }
                         // Закрытие сокета останавливает receiveLoop, а finally
                         // отменяет остальные дочерние корутины.
+                        closeReason = "user-offline"
+                        AppLog.i("SyncTransport", "closing socket: user went offline")
                         socket.close()
                     }
                     try {
@@ -226,18 +272,26 @@ internal class SyncTransport(
                 }
             } catch (_: SessionRevokedException) {
                 revoked = true
+                closeReason = "session-revoked"
             } catch (cancel: CancellationException) {
+                AppLog.d("SyncTransport", "connection cancelled")
                 throw cancel
             } catch (error: Exception) {
                 // Обрыв соединения — штатный путь: внешний цикл переподключится,
                 // но причина обрыва должна быть видна в логе.
+                closeReason = "error:${error::class.simpleName}"
                 FailureLog.report("SyncTransport.session", error)
             } finally {
                 socket.close()
             }
 
+            val livedMillis = connectedAt.elapsedNow().inWholeMilliseconds
             if (revoked) {
-                status.value = SyncConnectionStatus.SUSPENDED
+                updateStatus(
+                    SyncConnectionStatus.SUSPENDED,
+                    reason = "session-revoked",
+                    "livedMs" to livedMillis,
+                )
                 // Устройство удалено из аккаунта (или сессии отозваны): токены
                 // больше не действуют. Без выхода экран оставался бы
                 // «Сервер недоступен» до перезапуска и ручного входа.
@@ -253,25 +307,69 @@ internal class SyncTransport(
             val pausedByUser = !settings.current().isOnline
             if (!pausedByUser && connectedAt.elapsedNow() < HEALTHY_CONNECTION_WINDOW) {
                 attempt++
-                status.value = if (attempt >= backoff.maxAttempts) {
+                val next = if (attempt >= backoff.maxAttempts) {
                     SyncConnectionStatus.SUSPENDED
                 } else {
                     SyncConnectionStatus.OFFLINE
                 }
-                delay(backoff.delayForAttempt(attempt))
+                val delayMillis = backoff.delayForAttempt(attempt)
+                updateStatus(
+                    next,
+                    reason = "unhealthy-connection",
+                    "closeReason" to closeReason,
+                    "livedMs" to livedMillis,
+                    "attempt" to attempt,
+                    "nextDelayMs" to delayMillis,
+                )
+                delay(delayMillis)
             } else {
                 attempt = 0
-                status.value = SyncConnectionStatus.OFFLINE
+                updateStatus(
+                    SyncConnectionStatus.OFFLINE,
+                    reason = if (pausedByUser) "user-offline" else "reconnect",
+                    "closeReason" to closeReason,
+                    "livedMs" to livedMillis,
+                )
                 delay(RECONNECT_DELAY_MILLIS)
             }
         }
+        AppLog.w("SyncTransport", "connectionLoop: stopped")
+    }
+
+    /**
+     * Публикует статус соединения и пишет переход в журнал.
+     *
+     * Статус — главное состояние WAN-транспорта; в логе он всегда идёт парой
+     * `from`/`to` с причиной, иначе последовательность OFFLINE↔ONLINE нечитаема.
+     */
+    private fun updateStatus(
+        next: SyncConnectionStatus,
+        reason: String,
+        vararg fields: Pair<String, Any?>,
+    ) {
+        val previous = status.value
+        status.value = next
+        AppLog.state(
+            "SyncTransport",
+            "status",
+            "reason" to reason,
+            "from" to previous,
+            "to" to next,
+            *fields,
+        )
     }
 
     private suspend fun openSocket(): SyncSocket? = try {
-        socketFactory.open()
+        socketFactory.open().also { AppLog.i("SyncTransport", "socket opened") }
     } catch (cancel: CancellationException) {
         throw cancel
-    } catch (_: Exception) {
+    } catch (error: Exception) {
+        AppLog.w(
+            "SyncTransport",
+            "socket open failed",
+            "type" to error::class.simpleName,
+            "message" to error.message,
+        )
         null
     }
 
@@ -281,6 +379,7 @@ internal class SyncTransport(
         deviceId: String,
         lastSendMillis: MutableStateFlow<Long>,
     ) {
+        AppLog.d("SyncTransport", "sendLoop: start")
         while (currentCoroutineContext().isActive) {
             // Неотправленный пакет идёт первым: порядок кадра в сокете не
             // должен зависеть от переподключений.
@@ -288,6 +387,7 @@ internal class SyncTransport(
             if (!settings.current().isOnline) {
                 // Пакет уже извлечён — возвращаем, чтобы он ушёл после
                 // возобновления, а не пропал вместе с закрытым сокетом.
+                AppLog.d("SyncTransport", "sendLoop: offline, packet requeued", "eventId" to packet.eventId)
                 requeued.send(packet)
                 return
             }
@@ -305,10 +405,24 @@ internal class SyncTransport(
                 // Сокет оборвался на середине записи: пакет обязан пережить
                 // переподключение. Повторная отправка безопасна — получатель
                 // и сервер дедуплицируют по eventId.
+                AppLog.w(
+                    "SyncTransport",
+                    "send failed, packet requeued",
+                    "eventId" to packet.eventId,
+                    "type" to failure::class.simpleName,
+                    "message" to failure.message,
+                )
                 requeued.trySend(packet)
                 throw failure
             }
             lastSendMillis.value = clock.nowMillis()
+            AppLog.d(
+                "SyncTransport",
+                "packet sent",
+                "eventId" to packet.eventId,
+                "targeted" to packet.targetDeviceIds.isNotEmpty(),
+                "targets" to packet.targetDeviceIds.size,
+            )
         }
     }
 
@@ -323,10 +437,18 @@ internal class SyncTransport(
             // Три интервала без единого входящего кадра — соединение мёртвое
             // (Wi-Fi → LTE, NAT-таймаут, «чёрная дыра»). Сервер отвечает на
             // каждый PING, поэтому живое соединение всегда обновляет метку.
-            if (now - lastIncomingMillis.value > STALE_CONNECTION_MILLIS) {
+            val silenceMillis = now - lastIncomingMillis.value
+            if (silenceMillis > STALE_CONNECTION_MILLIS) {
+                AppLog.w(
+                    "SyncTransport",
+                    "connection stale",
+                    "silenceMs" to silenceMillis,
+                    "thresholdMs" to STALE_CONNECTION_MILLIS,
+                )
                 throw StaleConnectionException()
             }
             if (now - lastSendMillis.value < PING_INTERVAL_MILLIS) continue
+            AppLog.v("SyncTransport", "ping", "silenceMs" to silenceMillis)
             socket.send(WsCodec.encode(ClientMessage.Ping(now)))
             lastSendMillis.value = now
         }
@@ -338,12 +460,13 @@ internal class SyncTransport(
         deviceId: String,
         lastIncomingMillis: MutableStateFlow<Long>,
     ) {
+        AppLog.d("SyncTransport", "receiveLoop: start")
         socket.incoming().collect { frame ->
             // Метка живости — до разбора: PONG, ACK и мусор одинаково
             // доказывают, что соединение ещё живо.
             lastIncomingMillis.value = clock.nowMillis()
             when (val message = WsCodec.decode(frame)) {
-                null -> Unit
+                null -> AppLog.v("SyncTransport", "undecodable frame", "chars" to frame.length)
                 is ServerMessage.SyncEvent -> {
                     val applied = processor.apply(
                         eventId = message.eventId,
@@ -357,16 +480,32 @@ internal class SyncTransport(
                     if (applied) {
                         socket.send(WsCodec.encode(ClientMessage.Ack(message.eventId, deviceId)))
                     }
+                    AppLog.d(
+                        "SyncTransport",
+                        "sync event received",
+                        "eventId" to message.eventId,
+                        "origin" to message.originDeviceId,
+                        "applied" to applied,
+                        "acked" to applied,
+                    )
                 }
-                is ServerMessage.SessionRevoked -> throw SessionRevokedException()
-                is ServerMessage.Pong -> Unit
-                is ServerMessage.Ack -> Unit
+                is ServerMessage.SessionRevoked -> {
+                    AppLog.w("SyncTransport", "session revoked by server")
+                    throw SessionRevokedException()
+                }
+                is ServerMessage.Pong -> AppLog.v("SyncTransport", "pong")
+                is ServerMessage.Ack -> AppLog.v("SyncTransport", "ack", "eventId" to message.eventId)
                 is ServerMessage.Error -> FailureLog.report(
                     "SyncTransport.serverError",
                     IllegalStateException("${message.code}: ${message.message}"),
                 )
             }
         }
+        AppLog.w(
+            "SyncTransport",
+            "receiveLoop: stream closed",
+            "close" to socket.closeDescription(),
+        )
     }
 
     private class SessionRevokedException : Exception()

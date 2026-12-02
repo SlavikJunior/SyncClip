@@ -2,6 +2,7 @@ package io.github.slavikjunior.syncclip.feature.sync.impl.data.transport
 
 import io.github.slavikjunior.syncclip.feature.sync.impl.domain.model.IncomingClipboardPacket
 import io.github.slavikjunior.syncclip.feature.sync.impl.domain.repository.ClipboardIncomingSink
+import io.github.slavikjunior.syncclip.core.platform.AppLog
 import io.github.slavikjunior.syncclip.shared.crypto.CryptoException
 import io.github.slavikjunior.syncclip.shared.crypto.PayloadCipher
 import io.github.slavikjunior.syncclip.shared.crypto.PayloadHash
@@ -29,27 +30,60 @@ internal class IncomingPacketProcessor(
         key: ByteArray,
         selfDeviceId: String,
     ): Boolean {
-        if (originDeviceId == selfDeviceId) return false
+        if (originDeviceId == selfDeviceId) {
+            AppLog.v("Incoming", "skip: own packet", "eventId" to eventId)
+            return false
+        }
 
         val text = try {
             cipher.decrypt(encryptedPayload, key)
-        } catch (_: CryptoException) {
+        } catch (error: CryptoException) {
+            AppLog.w(
+                "Incoming",
+                "decrypt failed",
+                "eventId" to eventId,
+                "origin" to originDeviceId,
+                "type" to error::class.simpleName,
+                "message" to error.message,
+            )
             return false
-        } catch (_: IllegalArgumentException) {
+        } catch (error: IllegalArgumentException) {
             // Ключ неверной длины (повреждённое хранилище) — пакет не наш.
             // Такое исключение не должно доходить до receiveLoop: транспорт
             // принял бы его за обрыв и переподключался бы на каждом кадре.
+            AppLog.e(
+                "Incoming",
+                "decrypt failed: bad key",
+                error,
+                "eventId" to eventId,
+                "origin" to originDeviceId,
+            )
             return false
         }
-        if (PayloadHash.of(text) != payloadHash) return false
+        if (PayloadHash.of(text) != payloadHash) {
+            AppLog.w(
+                "Incoming",
+                "hash mismatch",
+                "eventId" to eventId,
+                "origin" to originDeviceId,
+            )
+            return false
+        }
 
-        sink.receive(
+        val action = sink.receive(
             IncomingClipboardPacket(
                 eventId = eventId,
                 originDeviceId = originDeviceId,
                 text = text,
                 copiedAtMillis = timestamp,
             ),
+        )
+        AppLog.d(
+            "Incoming",
+            "processed",
+            "eventId" to eventId,
+            "origin" to originDeviceId,
+            "action" to action,
         )
         return true
     }

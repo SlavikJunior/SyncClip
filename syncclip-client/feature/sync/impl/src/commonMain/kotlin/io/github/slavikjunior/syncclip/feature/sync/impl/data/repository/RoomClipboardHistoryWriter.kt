@@ -5,6 +5,7 @@ import io.github.slavikjunior.syncclip.core.datastore.AppSettingsStore
 import io.github.slavikjunior.syncclip.core.datastore.ClipboardSettingsStore
 import io.github.slavikjunior.syncclip.core.database.ClipboardEventDao
 import io.github.slavikjunior.syncclip.core.database.ClipboardEventEntity
+import io.github.slavikjunior.syncclip.core.platform.AppLog
 import io.github.slavikjunior.syncclip.feature.sync.impl.domain.model.SensitiveContentDetector
 import io.github.slavikjunior.syncclip.feature.sync.impl.domain.repository.ClipboardHistoryWriter
 import kotlin.uuid.Uuid
@@ -37,6 +38,16 @@ internal class RoomClipboardHistoryWriter(
         eventId: String?,
     ) {
         val nowMillis = clock.nowMillis()
+        val expiresAt = sensitiveExpiry(text, nowMillis)
+        AppLog.d(
+            "HistoryWriter",
+            "save",
+            "eventId" to eventId,
+            "source" to (sourceDeviceId ?: "local"),
+            "text" to AppLog.fingerprint(text),
+            "timestamp" to timestampMillis,
+            "expiresAt" to expiresAt,
+        )
         dao.upsert(
             ClipboardEventEntity(
                 // Входящий пакет идемпотентен по `eventId`: сервер повторяет
@@ -48,7 +59,7 @@ internal class RoomClipboardHistoryWriter(
                 sourceDeviceId = sourceDeviceId,
                 isPinned = false,
                 isFavorite = false,
-                expiresAtMillis = sensitiveExpiry(text, nowMillis),
+                expiresAtMillis = expiresAt,
             ),
         )
         evict(nowMillis)
@@ -73,11 +84,22 @@ internal class RoomClipboardHistoryWriter(
         val limits = settings.current()
         val ttlMillis = limits.ttlHours * 60L * 60L * 1000L
 
+        if (expiredSensitive.isNotEmpty()) {
+            AppLog.i("HistoryWriter", "evicted expired sensitive", "count" to expiredSensitive.size)
+        }
+
         val expired = dao.expiredUnpinnedIds(nowMillis - ttlMillis)
-        if (expired.isNotEmpty()) dao.deleteWithAssignments(expired)
+        if (expired.isNotEmpty()) {
+            dao.deleteWithAssignments(expired)
+            AppLog.i("HistoryWriter", "evicted by ttl", "count" to expired.size, "ttlHours" to limits.ttlHours)
+        }
 
         val excess = dao.count("") - limits.maxEntries
-        if (excess > 0) dao.deleteWithAssignments(dao.oldestUnpinnedIds(excess))
+        if (excess > 0) {
+            val removed = dao.oldestUnpinnedIds(excess)
+            dao.deleteWithAssignments(removed)
+            AppLog.i("HistoryWriter", "evicted by count", "count" to removed.size, "maxEntries" to limits.maxEntries)
+        }
 
         val overflow = dao.totalBytes() - limits.maxBytes
         if (overflow > 0) {
@@ -92,7 +114,16 @@ internal class RoomClipboardHistoryWriter(
                 victims += row.id
                 remaining -= row.bytes
             }
-            if (victims.isNotEmpty()) dao.deleteWithAssignments(victims)
+            if (victims.isNotEmpty()) {
+                dao.deleteWithAssignments(victims)
+                AppLog.i(
+                    "HistoryWriter",
+                    "evicted by bytes",
+                    "count" to victims.size,
+                    "overflow" to overflow,
+                    "maxBytes" to limits.maxBytes,
+                )
+            }
         }
     }
 
