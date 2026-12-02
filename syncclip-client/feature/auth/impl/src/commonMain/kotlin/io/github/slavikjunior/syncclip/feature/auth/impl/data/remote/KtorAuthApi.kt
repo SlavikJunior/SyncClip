@@ -22,7 +22,7 @@ internal class KtorAuthApi(
 ) : AuthApi {
 
     override suspend fun login(request: FirebaseLoginRequestDto): Result<AuthTokensDto> =
-        runCatching {
+        runCancellableCatching {
             val response = client.post("v1/auth/firebase") {
                 contentType(ContentType.Application.Json)
                 setBody(request)
@@ -43,7 +43,7 @@ internal class KtorAuthApi(
     private suspend fun passwordAuth(
         path: String,
         request: PasswordAuthRequestDto,
-    ): Result<AuthTokensDto> = runCatching {
+    ): Result<AuthTokensDto> = runCancellableCatching {
         val response = client.post(path) {
             contentType(ContentType.Application.Json)
             setBody(request)
@@ -56,7 +56,7 @@ internal class KtorAuthApi(
     }
 
     override suspend fun registerFcmToken(request: FcmRegisterRequestDto): Result<Unit> =
-        runCatching {
+        runCancellableCatching {
             val response = client.post("v1/fcm/register") {
                 contentType(ContentType.Application.Json)
                 setBody(request)
@@ -68,7 +68,7 @@ internal class KtorAuthApi(
 
     override suspend fun exchangeGuest(
         request: GuestExchangeRequestDto,
-    ): Result<GuestExchangeDto> = runCatching {
+    ): Result<GuestExchangeDto> = runCancellableCatching {
         val response = client.post("v1/auth/guest/exchange") {
             contentType(ContentType.Application.Json)
             setBody(request)

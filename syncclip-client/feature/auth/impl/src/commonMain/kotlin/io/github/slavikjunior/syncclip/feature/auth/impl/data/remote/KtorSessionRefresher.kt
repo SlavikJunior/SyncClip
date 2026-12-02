@@ -63,7 +63,8 @@ internal class KtorSessionRefresher(
         (session.state.value as? SessionState.SignedIn)?.session
 
     private suspend fun rotate(refreshToken: String): SessionRefreshOutcome {
-        val response = runCatching {
+        // Отмена должна прерывать refresh, а не превращаться в UNAVAILABLE.
+        val response = runCancellableCatching {
             client.post("v1/auth/refresh") {
                 contentType(ContentType.Application.Json)
                 setBody(RefreshRequestDto(refreshToken))

@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import io.github.slavikjunior.syncclip.feature.auth.impl.presentation.state.AuthEffect
 import io.github.slavikjunior.syncclip.feature.auth.impl.presentation.state.AuthViewModel
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
 import org.koin.compose.viewmodel.koinViewModel
 
@@ -32,8 +33,12 @@ internal fun AuthScreen(
         viewModel.effect.collect { effect ->
             when (effect) {
                 AuthEffect.Authenticated -> onAuthenticated()
-                is AuthEffect.ShowMessage ->
+                // Показ снекбара занимает до нескольких секунд (пока не
+                // истечёт таймаут). Без launch коллектор эффектов стоял бы
+                // всё это время и задерживал следующий, например навигацию.
+                is AuthEffect.ShowMessage -> launch {
                     snackbarHostState.showSnackbar(getString(effect.reason.messageRes()))
+                }
             }
         }
     }
