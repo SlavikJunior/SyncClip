@@ -42,7 +42,7 @@ targets:
       path: iosApp/Info.plist
       properties:
         CFBundleDisplayName: SyncClip
-        CFBundleShortVersionString: "1.1.0"
+        CFBundleShortVersionString: "1.2.0"
         CFBundleVersion: "1"
         CADisableMinimumFrameDurationOnPhone: true
         UIApplicationSupportsIndirectInputEvents: true

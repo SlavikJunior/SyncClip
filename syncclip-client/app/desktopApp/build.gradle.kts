@@ -8,7 +8,7 @@ plugins {
 }
 
 group = "io.github.slavikjunior.syncclip"
-version = "1.1.0"
+version = "1.2.0"
 
 kotlin {
     jvmToolchain(21)
@@ -22,9 +22,11 @@ compose.desktop {
             // DataStore Preferences (protobuf-lite) использует sun.misc.Unsafe
             // из jdk.unsupported; без модуля запись настроек падает в runtime image.
             modules("jdk.unsupported")
-            targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
+            // Pkg — установщик для тех, кто привык ставить через двойной клик;
+            // Dmg остаётся основным (перетаскивание в Applications).
+            targetFormats(TargetFormat.Dmg, TargetFormat.Pkg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "SyncClip"
-            packageVersion = "1.1.0"
+            packageVersion = "1.2.0"
         }
     }
 }
