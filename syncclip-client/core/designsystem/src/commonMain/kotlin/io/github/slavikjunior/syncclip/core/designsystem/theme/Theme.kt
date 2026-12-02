@@ -56,6 +56,8 @@ public fun SyncClipTheme(
         content = {
             CompositionLocalProvider(
                 LocalSyncClipColors provides extendedColors,
+                LocalThemeState provides theme,
+                LocalFontScale provides FontScale.fromMultiplier(fontScale),
                 content = content,
             )
         },

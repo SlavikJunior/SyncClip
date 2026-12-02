@@ -109,8 +109,16 @@
     <string name="settings_sync">Синхронизация</string>
     <string name="settings_pause_title">Пауза синхронизации</string>
     <string name="settings_pause_hint">Копирование работает локально; пакеты не отправляются и не принимаются до конца паузы</string>
-    <string name="settings_pause_15">15 минут</string>
-    <string name="settings_pause_60">1 час</string>
+    <plurals name="settings_pause_minutes">
+        <item quantity="one">%1$d минута</item>
+        <item quantity="few">%1$d минуты</item>
+        <item quantity="many">%1$d минут</item>
+    </plurals>
+    <plurals name="settings_pause_hours">
+        <item quantity="one">%1$d час</item>
+        <item quantity="few">%1$d часа</item>
+        <item quantity="many">%1$d часов</item>
+    </plurals>
     <string name="settings_pause_started">Синхронизация приостановлена</string>
     <string name="settings_paused">Синхронизация на паузе</string>
     <string name="settings_resume">Продолжить</string>

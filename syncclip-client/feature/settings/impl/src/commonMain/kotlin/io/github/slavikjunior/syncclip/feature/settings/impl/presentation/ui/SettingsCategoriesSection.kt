@@ -85,7 +85,10 @@ internal fun SettingsCategoriesSection(
                     }
                     IconButton(
                         onClick = { onIntent(DeviceIntent.DeleteCategory(category.id)) },
-                        enabled = !isBusy,
+                        // Пресеты засеиваются заново при каждой подписке на
+                        // каталог: удаление откатывалось, а связи с записями
+                        // уже терялись. Поэтому удалять можно только свои.
+                        enabled = !isBusy && !category.isPreset,
                     ) {
                         SyncClipIcon(
                             kind = SyncClipIconKind.CLOSE,

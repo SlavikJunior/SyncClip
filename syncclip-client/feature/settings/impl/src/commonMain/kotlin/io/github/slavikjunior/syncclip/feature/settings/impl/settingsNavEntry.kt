@@ -12,13 +12,12 @@ import io.github.slavikjunior.syncclip.feature.settings.impl.presentation.ui.Sta
 /**
  * Единственный публичный вход в фичу для `entryProvider` приложения (INV-27).
  *
- * Тема и размер шрифта принадлежат композиции (`:app:common`) и передаются
- * сюда: экран настроек не владеет ими, а только сообщает о выборе.
- * Статистика — вложенный маршрут того же стека: `onOpenStatistics` пушит его.
+ * Тема и размер шрифта принадлежат композиции (`:app:common`): экран читает их
+ * из `LocalThemeState`/`LocalFontScale`, которые предоставляет `SyncClipTheme`,
+ * и только сообщает о выборе. Статистика — вложенный маршрут того же стека:
+ * `onOpenStatistics` пушит его.
  */
 public fun EntryProviderScope<NavKey>.settingsNavEntry(
-    theme: ThemeState,
-    fontScale: FontScale,
     onThemeChange: (ThemeState) -> Unit,
     onRegenerateRandomTheme: () -> Unit,
     onFontScaleChange: (FontScale) -> Unit,
@@ -28,8 +27,6 @@ public fun EntryProviderScope<NavKey>.settingsNavEntry(
 ) {
     entry<SettingsRoute> {
         SettingsScreen(
-            theme = theme,
-            fontScale = fontScale,
             onThemeChange = onThemeChange,
             onRegenerateRandomTheme = onRegenerateRandomTheme,
             onFontScaleChange = onFontScaleChange,

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.slavikjunior.syncclip.core.platform.FailureLog
 import io.github.slavikjunior.syncclip.feature.settings.impl.domain.repository.HistoryInsightsRepository
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,6 +24,10 @@ internal class StatisticsViewModel(
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(StatisticsUiState())
+
+    /** Текущее чтение копий дубликата: новое отменяет предыдущее. */
+    private var expandJob: Job? = null
+
     val state: StateFlow<StatisticsUiState> = _state.asStateFlow()
 
     private val _effect = Channel<StatisticsEffect>(Channel.BUFFERED)
@@ -83,11 +88,14 @@ internal class StatisticsViewModel(
     }
 
     private fun expandDuplicates(text: String) {
-        viewModelScope.launch {
-            if (_state.value.expandedText == text) {
-                _state.update { it.copy(expandedText = null, copies = emptyList()) }
-                return@launch
-            }
+        // Быстрые повторные тапы запускали несколько чтений: последний ответ
+        // мог прийти раньше предыдущего и показать копии чужой группы.
+        expandJob?.cancel()
+        if (_state.value.expandedText == text) {
+            _state.update { it.copy(expandedText = null, copies = emptyList()) }
+            return
+        }
+        expandJob = viewModelScope.launch {
             val copies = runCatching { repository.copies(text) }.getOrNull().orEmpty()
             _state.update { it.copy(expandedText = text, copies = copies) }
         }

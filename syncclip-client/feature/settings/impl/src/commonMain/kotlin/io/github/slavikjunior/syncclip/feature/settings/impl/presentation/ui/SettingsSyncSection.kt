@@ -18,14 +18,17 @@ import io.github.slavikjunior.syncclip.core.datastore.ClipboardSettings
 import io.github.slavikjunior.syncclip.core.designsystem.theme.SyncClipSpacing
 import io.github.slavikjunior.syncclip.core.designsystem.theme.SyncClipTheme
 import io.github.slavikjunior.syncclip.feature.settings.impl.presentation.state.DeviceIntent
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import syncclip.feature.settings.impl.generated.resources.Res
-import syncclip.feature.settings.impl.generated.resources.settings_pause_15
-import syncclip.feature.settings.impl.generated.resources.settings_pause_60
 import syncclip.feature.settings.impl.generated.resources.settings_pause_hint
+import syncclip.feature.settings.impl.generated.resources.settings_pause_hours
+import syncclip.feature.settings.impl.generated.resources.settings_pause_minutes
 import syncclip.feature.settings.impl.generated.resources.settings_pause_title
 import syncclip.feature.settings.impl.generated.resources.settings_paused
 import syncclip.feature.settings.impl.generated.resources.settings_resume
+
+private const val MINUTES_IN_HOUR = 60
 
 /** FR-11.1: пауза синхронизации на 15 минут или час. */
 @Composable
@@ -68,11 +71,23 @@ internal fun SettingsSyncSection(
                         OutlinedButton(
                             onClick = { onIntent(DeviceIntent.PauseSync(minutes)) },
                         ) {
+                            // Подпись выводится из значения, а не из
+                            // захардкоженной пары 15/60: новый вариант паузы
+                            // в ClipboardSettings не должен врать на кнопке.
                             Text(
-                                text = if (minutes == 15) {
-                                    stringResource(Res.string.settings_pause_15)
+                                text = if (minutes < MINUTES_IN_HOUR) {
+                                    pluralStringResource(
+                                        Res.plurals.settings_pause_minutes,
+                                        minutes,
+                                        minutes,
+                                    )
                                 } else {
-                                    stringResource(Res.string.settings_pause_60)
+                                    val hours = minutes / MINUTES_IN_HOUR
+                                    pluralStringResource(
+                                        Res.plurals.settings_pause_hours,
+                                        hours,
+                                        hours,
+                                    )
                                 },
                             )
                         }

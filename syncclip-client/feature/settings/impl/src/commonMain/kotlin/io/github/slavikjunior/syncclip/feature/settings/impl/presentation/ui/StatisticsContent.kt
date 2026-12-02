@@ -30,6 +30,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -96,7 +97,9 @@ internal fun StatisticsContent(
                     SyncClipIcon(
                         kind = SyncClipIconKind.CHEVRON_RIGHT,
                         contentDescription = stringResource(Res.string.settings_back),
-                        modifier = Modifier.padding(0.dp),
+                        // «Назад» смотрит влево: отдельного CHEVRON_LEFT в
+                        // наборе иконок нет, поэтому стрелка зеркалится.
+                        modifier = Modifier.rotate(180f),
                         size = 20.dp,
                     )
                 }

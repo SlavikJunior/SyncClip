@@ -1,5 +1,8 @@
 package io.github.slavikjunior.syncclip.core.designsystem.theme
 
+import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.staticCompositionLocalOf
+
 /**
  * Масштаб типографики (US-011).
  *
@@ -22,3 +25,11 @@ public enum class FontScale(public val multiplier: Float) {
                 ?: MEDIUM
     }
 }
+
+/**
+ * Текущий шаг типографики для экранов. Предоставляется [SyncClipTheme], чтобы
+ * экраны внутри `NavDisplay` не зависели от значения, захваченного при сборке
+ * `NavEntry`.
+ */
+public val LocalFontScale: ProvidableCompositionLocal<FontScale> =
+    staticCompositionLocalOf { FontScale.MEDIUM }

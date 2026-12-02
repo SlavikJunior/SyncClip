@@ -210,7 +210,9 @@ internal class DeviceManagementViewModel(
             observePause()
             val result = repository.loadDevices()
             result.onSuccess { devices ->
-                _state.update { it.copy(devices = devices, isLoading = false) }
+                // Ошибка прошлой попытки больше не актуальна: баннер
+                // оставался на экране и после успешной перезагрузки.
+                _state.update { it.copy(devices = devices, isLoading = false, error = null) }
             }.onFailure {
                 _state.update {
                     it.copy(
@@ -253,7 +255,9 @@ internal class DeviceManagementViewModel(
 
     private fun retryPending() {
         viewModelScope.launch {
-            repository.flushPending()
+            // Сбой отправки — не повод падать по кнопке «Повторить»:
+            // очередь остаётся, пользователь может попробовать ещё раз.
+            ignoreFailure("DeviceManagementViewModel.retryPending") { repository.flushPending() }
             load()
         }
     }
@@ -584,9 +588,14 @@ internal class DeviceManagementViewModel(
 
     private fun deleteCategory(id: String) {
         val store = categories ?: return
+        // Пресеты пересоздаются при подписке на каталог, поэтому удаление —
+        // пустая трата связей с записями.
+        if (_state.value.categories.firstOrNull { it.id == id }?.isPreset == true) return
         viewModelScope.launch {
             // Категория удаляется вместе со связями; записи истории остаются.
-            ignoreFailure("DeviceManagementViewModel.deleteCategory") { store.delete(id) }
+            // Список меняем только после успешного удаления: при сбое
+            // оптимистичное скрытие выглядело как «удалилось» до перезапуска.
+            if (runCatching { store.delete(id) }.isFailure) return@launch
             _state.update { current ->
                 current.copy(categories = current.categories.filterNot { it.id == id })
             }

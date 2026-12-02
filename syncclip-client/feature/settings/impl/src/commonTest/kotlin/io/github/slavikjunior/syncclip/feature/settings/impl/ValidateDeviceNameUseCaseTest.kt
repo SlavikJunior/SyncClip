@@ -29,4 +29,19 @@ internal class ValidateDeviceNameUseCaseTest {
     fun `illegal characters are rejected`() {
         assertTrue(useCase("Work_Laptop").exceptionOrNull() is DeviceNameError.InvalidFormat)
     }
+
+    @Test
+    fun `non latin letters are accepted`() {
+        assertEquals(Result.success("Ноутбук"), useCase("Ноутбук"))
+    }
+
+    @Test
+    fun `surrounding spaces are trimmed`() {
+        assertEquals(Result.success("Phone"), useCase("  Phone  "))
+    }
+
+    @Test
+    fun `blank name is rejected as empty`() {
+        assertTrue(useCase("   ").exceptionOrNull() is DeviceNameError.Empty)
+    }
 }

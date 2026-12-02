@@ -56,6 +56,7 @@ import io.github.slavikjunior.syncclip.core.platform.BiometricAuthenticator
 import io.github.slavikjunior.syncclip.core.platform.FailureLog
 import io.github.slavikjunior.syncclip.core.platform.ignoreFailure
 import io.github.slavikjunior.syncclip.feature.auth.api.PushTokenRegistrar
+import io.github.slavikjunior.syncclip.feature.auth.api.SessionTerminator
 import io.github.slavikjunior.syncclip.feature.auth.api.navigation.AuthRoute
 import io.github.slavikjunior.syncclip.feature.auth.impl.authNavEntry
 import io.github.slavikjunior.syncclip.feature.history.api.navigation.HistoryDetailRoute
@@ -101,6 +102,7 @@ public fun SyncClipApp() {
     val keyProvisioner: E2eeKeyProvisioner = koinInject()
     val lockoutStore: E2eeLockoutStore = koinInject()
     val keyStore: E2eeKeyStore = koinInject()
+    val sessionTerminator: SessionTerminator = koinInject()
     val scope = rememberCoroutineScope()
     val sessionState by sessionStore.state.collectAsState()
     val e2eeKey by keyStore.keyState.collectAsState()
@@ -173,10 +175,18 @@ public fun SyncClipApp() {
     }
 
     // Ключ выводится из мастер-пароля на сессию; при выходе его нельзя оставлять.
+    // Переход SignedIn → SignedOut (таймаут, SESSION_REVOKED) дополнительно
+    // гасит сессию провайдера входа: иначе после истёкшего токена Firebase
+    // продолжает помнить пользователя, а сохранённые токены остаются на диске.
+    var wasSignedIn by remember { mutableStateOf(false) }
     LaunchedEffect(sessionState) {
         if (sessionState is SessionState.SignedOut) {
             keyStore.clear()
+            if (wasSignedIn) {
+                ignoreFailure("SyncClipApp.sessionTerminated") { sessionTerminator.terminate() }
+            }
         }
+        wasSignedIn = sessionState is SessionState.SignedIn
     }
 
     // FCM-токен ротируется независимо от входа: пока есть сессия, сервер должен
@@ -276,8 +286,6 @@ public fun SyncClipApp() {
                         BiometricLockScreen(authenticator = biometrics)
                     } else {
                         AppLayout(
-                            theme = theme,
-                            fontScale = fontScale,
                             onThemeChange = onThemeChange,
                             onRegenerateRandomTheme = onRegenerateRandomTheme,
                             onFontScaleChange = onFontScaleChange,
@@ -319,8 +327,6 @@ private fun SessionExpiredBanner(modifier: Modifier = Modifier) {
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
 private fun AppLayout(
-    theme: ThemeState,
-    fontScale: FontScale,
     onThemeChange: (ThemeState) -> Unit,
     onRegenerateRandomTheme: () -> Unit,
     onFontScaleChange: (FontScale) -> Unit,
@@ -385,8 +391,6 @@ private fun AppLayout(
                 )
                 syncNavEntry()
                 settingsNavEntry(
-                    theme = theme,
-                    fontScale = fontScale,
                     onThemeChange = onThemeChange,
                     onRegenerateRandomTheme = onRegenerateRandomTheme,
                     onFontScaleChange = onFontScaleChange,

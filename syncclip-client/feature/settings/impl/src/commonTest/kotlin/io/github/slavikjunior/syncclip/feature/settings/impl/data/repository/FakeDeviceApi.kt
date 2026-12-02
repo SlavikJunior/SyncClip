@@ -7,6 +7,7 @@ import io.github.slavikjunior.syncclip.feature.settings.impl.data.remote.DeviceD
 internal class FakeDeviceApi(
     private var updateResult: Result<DeviceDto> = Result.success(dto()),
     private var deleteResult: Result<Unit> = Result.success(Unit),
+    private val devices: List<DeviceDto> = listOf(dto()),
 ) : DeviceApi {
 
     var updateCalls: Int = 0
@@ -23,7 +24,7 @@ internal class FakeDeviceApi(
         deleteResult = result
     }
 
-    override suspend fun getDevices(): Result<List<DeviceDto>> = Result.success(listOf(dto()))
+    override suspend fun getDevices(): Result<List<DeviceDto>> = Result.success(devices)
 
     override suspend fun updateDevice(id: String, name: String?, icon: String?): Result<DeviceDto> {
         updateCalls++

@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -187,6 +188,7 @@ private fun ThemePresetPicker(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(MaterialTheme.shapes.medium)
+                    .testTag("theme_preset_${entry.name}")
                     .clickable { onPresetChange(entry) }
                     .padding(vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -208,6 +210,7 @@ private fun ThemePresetPicker(
                         Box(
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
+                                .testTag("theme_check_${entry.name}")
                                 .size(16.dp)
                                 .clip(CircleShape)
                                 .background(scheme.surface)

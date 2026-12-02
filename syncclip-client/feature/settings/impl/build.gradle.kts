@@ -37,6 +37,8 @@ kotlin {
             implementation(libs.cmp.ui.test)
             implementation(libs.roborazzi.compose.desktop)
             implementation(libs.junit)
+            // Регрессия: экран читает тему из CompositionLocal, тест гоняет реальный NavDisplay.
+            implementation(libs.jetbrains.androidx.navigation3.ui)
         }
     }
 }

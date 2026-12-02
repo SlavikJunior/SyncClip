@@ -47,7 +47,7 @@ val settingsModule = module {
         KacheWrapper(maxSize = 1, defaultTtl = DEVICE_DIRECTORY_TTL)
     }
     single { DeviceCache(get(named(DEVICE_DIRECTORY_CACHE))) }
-    single<DeviceRepository> { OfflineDeviceRepository(get(), get<PendingDeviceUpdateDao>(), get()) }
+    single<DeviceRepository> { OfflineDeviceRepository(get(), get<PendingDeviceUpdateDao>(), get(), get()) }
     single<DeviceDirectory> { RepositoryDeviceDirectory(get(), get()) }
     single<ValidateDeviceNameUseCase> { ValidateDeviceNameUseCase() }
     single<CategoryRepository> { RoomCategoryRepository(get()) }

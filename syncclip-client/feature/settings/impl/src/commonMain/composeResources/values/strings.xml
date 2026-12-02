@@ -109,8 +109,14 @@
     <string name="settings_sync">Sync</string>
     <string name="settings_pause_title">Pause sync</string>
     <string name="settings_pause_hint">Copying keeps working locally; packages are not sent or received during the pause</string>
-    <string name="settings_pause_15">15 minutes</string>
-    <string name="settings_pause_60">1 hour</string>
+    <plurals name="settings_pause_minutes">
+        <item quantity="one">%1$d minute</item>
+        <item quantity="other">%1$d minutes</item>
+    </plurals>
+    <plurals name="settings_pause_hours">
+        <item quantity="one">%1$d hour</item>
+        <item quantity="other">%1$d hours</item>
+    </plurals>
     <string name="settings_pause_started">Sync paused</string>
     <string name="settings_paused">Sync is paused</string>
     <string name="settings_resume">Resume</string>

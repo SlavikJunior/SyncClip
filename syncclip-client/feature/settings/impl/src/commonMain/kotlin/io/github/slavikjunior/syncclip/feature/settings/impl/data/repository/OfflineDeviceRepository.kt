@@ -2,6 +2,7 @@ package io.github.slavikjunior.syncclip.feature.settings.impl.data.repository
 
 import io.github.slavikjunior.syncclip.core.database.PendingDeviceUpdateDao
 import io.github.slavikjunior.syncclip.core.database.PendingDeviceUpdateEntity
+import io.github.slavikjunior.syncclip.core.datastore.DeviceIdentityStore
 import io.github.slavikjunior.syncclip.feature.settings.impl.data.cache.DeviceCache
 import io.github.slavikjunior.syncclip.feature.settings.impl.data.mapper.toDomain
 import io.github.slavikjunior.syncclip.feature.settings.impl.data.mapper.toTransport
@@ -17,19 +18,21 @@ internal class OfflineDeviceRepository(
     private val api: DeviceApi,
     private val pendingDao: PendingDeviceUpdateDao,
     private val deviceCache: DeviceCache,
+    private val identity: DeviceIdentityStore,
 ) : DeviceRepository {
 
     override suspend fun loadDevices(): Result<List<DeviceItem>> = runCatching {
+        val currentDeviceId = identity.identity().deviceId
         val pending = pendingDao.observeAll().first()
         api.getDevices().getOrThrow().map { dto ->
             val update = pending.firstOrNull { it.deviceId == dto.id }
             if (update == null) {
-                dto.toDomain()
+                dto.toDomain(currentDeviceId)
             } else {
                 dto.copy(
                     name = update.name ?: dto.name,
                     icon = update.icon ?: dto.icon,
-                ).toDomain()
+                ).toDomain(currentDeviceId)
             }
         }
     }
@@ -56,7 +59,9 @@ internal class OfflineDeviceRepository(
         // Каталог кэшируется отдельно от экрана настроек: без сброса History
         // показывал бы старое имя до истечения TTL.
         deviceCache.invalidate()
-        return result.map { it.toDomain() }
+        val updated = result.getOrNull()
+            ?: return Result.failure(result.exceptionOrNull() ?: IllegalStateException("Device update failed"))
+        return Result.success(updated.toDomain(identity.identity().deviceId))
     }
 
     override suspend fun deleteDevice(id: String): Result<Unit> {
