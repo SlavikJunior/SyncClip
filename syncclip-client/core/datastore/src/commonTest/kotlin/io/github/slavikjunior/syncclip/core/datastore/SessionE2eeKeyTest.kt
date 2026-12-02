@@ -1,11 +1,16 @@
 package io.github.slavikjunior.syncclip.core.datastore
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 internal class SessionE2eeKeyTest {
 
     private val storage = InMemoryKeyStorage()
@@ -62,6 +67,66 @@ internal class SessionE2eeKeyTest {
         val error = runCatching { store.setKey(ByteArray(16)) }.exceptionOrNull()
 
         assertNotNull(error)
+    }
+
+    @Test
+    fun `slow hydrate does not overwrite a key typed during loading`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val slow = SlowKeyStorage(gate)
+        val slowStore = SecureE2eeKey(slow)
+        val key = ByteArray(32) { (it + 3).toByte() }
+
+        val hydration = launch { slowStore.hydrate() }
+        runCurrent()
+        val setting = launch { slowStore.setKey(key) }
+        runCurrent()
+        gate.complete(Unit)
+        joinAll(hydration, setting)
+
+        assertContentEquals(key, assertNotNull(slowStore.key()))
+    }
+
+    @Test
+    fun `hydrate started before clear does not resurrect the key`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val key = ByteArray(32) { (it + 5).toByte() }
+        val slow = SlowKeyStorage(gate, value = key.copyOf())
+        val slowStore = SecureE2eeKey(slow)
+
+        val hydration = launch { slowStore.hydrate() }
+        runCurrent()
+        val clearing = launch { slowStore.clear() }
+        runCurrent()
+        gate.complete(Unit)
+        joinAll(hydration, clearing)
+
+        assertNull(slowStore.key())
+        assertNull(slow.value)
+    }
+}
+
+/**
+ * Хранилище, в котором чтение «висит» до [gate]: так воспроизводится гонка
+ * между медленным [SecureE2eeKey.hydrate] и вводом мастер-пароля.
+ */
+private class SlowKeyStorage(
+    private val gate: CompletableDeferred<Unit>,
+    var value: ByteArray? = null,
+) : E2eeKeyStorage {
+
+    override suspend fun load(): ByteArray? {
+        // Значение фиксируется до ожидания — как у реального Keystore.
+        val captured = value?.copyOf()
+        gate.await()
+        return captured
+    }
+
+    override suspend fun save(key: ByteArray) {
+        value = key.copyOf()
+    }
+
+    override suspend fun clear() {
+        value = null
     }
 }
 

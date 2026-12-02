@@ -68,9 +68,13 @@ internal class ObservedClipboardGateway(
             // Запись не удалась — буфера не изменилось, и метки эха быть не
             // должно: иначе следующее РЕАЛЬНОЕ копирование того же текста
             // пользователем было бы отброшено как собственное эхо.
+            // Снимаем только СВОЮ метку: параллельный `insert` мог уже поставить
+            // свою, и её нельзя терять.
             mutex.withLock {
-                injectedText = null
-                injectedAtMillis = 0L
+                if (injectedText == text && injectedAtMillis == now) {
+                    injectedText = null
+                    injectedAtMillis = 0L
+                }
             }
             throw failure
         }

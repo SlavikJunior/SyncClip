@@ -11,8 +11,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.transform
 import kotlin.time.Clock
 
 /**
@@ -25,6 +27,7 @@ import kotlin.time.Clock
  * момент её окончания и эмитит `isOnline = true`, поэтому транспорты,
  * ожидающие `state.first { it.isOnline }`, не зависают.
  */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 internal class ClipboardSettingsPreferences(
     private val dataStore: DataStore<Preferences>,
     private val nowMillis: () -> Long = { Clock.System.now().toEpochMilliseconds() },
@@ -39,15 +42,20 @@ internal class ClipboardSettingsPreferences(
         .map { preferences ->
             preferences.toSettings() to (preferences[IS_ONLINE] ?: true)
         }
-        .transform { (settings, baseOnline) ->
-            emit(settings)
-            val until = settings.pauseUntilMillis ?: return@transform
-            val remaining = until - nowMillis()
-            if (remaining > 0) {
-                // По истечении паузы состояние снова онлайн — без записи в файл:
-                // отметка времени уже в прошлом, а ручной Offline сохраняется.
-                delay(remaining)
-                emit(settings.copy(isOnline = baseOnline, pauseUntilMillis = null))
+        // flatMapLatest, а не transform: ожидание паузы не должно блокировать
+        // апстрим, иначе досрочная отмена паузы из UI (clearPause/setOnline)
+        // не дойдёт до транспортов до истечения исходного дедлайна.
+        .flatMapLatest { (settings, baseOnline) ->
+            val until = settings.pauseUntilMillis ?: return@flatMapLatest flowOf(settings)
+            flow {
+                emit(settings)
+                val remaining = until - nowMillis()
+                if (remaining > 0) {
+                    // По истечении паузы состояние снова онлайн — без записи в файл:
+                    // отметка времени уже в прошлом, а ручной Offline сохраняется.
+                    delay(remaining)
+                    emit(settings.copy(isOnline = baseOnline, pauseUntilMillis = null))
+                }
             }
         }
 

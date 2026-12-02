@@ -20,11 +20,7 @@ public class AesGcmPayloadCipher(
 
     override fun decrypt(payload: String, key: ByteArray): String {
         requireKey(key)
-        val bytes = try {
-            Base64Codec.decode(payload)
-        } catch (error: CryptoException) {
-            throw error
-        }
+        val bytes = Base64Codec.decode(payload)
         return AesGcm.decrypt(bytes, key).decodeToString()
     }
 

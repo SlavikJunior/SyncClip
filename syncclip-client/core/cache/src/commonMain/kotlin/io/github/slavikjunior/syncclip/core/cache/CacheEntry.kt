@@ -27,6 +27,6 @@ public data class CacheEntry<out V>(
      */
     public fun isExpired(nowMillis: Long): Boolean {
         val lifetime = ttl ?: return false
-        return nowMillis - createdAtMillis > lifetime.inWholeMilliseconds
+        return nowMillis - createdAtMillis >= lifetime.inWholeMilliseconds
     }
 }

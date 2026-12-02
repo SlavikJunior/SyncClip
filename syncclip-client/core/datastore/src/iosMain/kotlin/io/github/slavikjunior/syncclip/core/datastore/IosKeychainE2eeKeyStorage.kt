@@ -23,6 +23,8 @@ import platform.Foundation.create
 import platform.Security.SecItemAdd
 import platform.Security.SecItemCopyMatching
 import platform.Security.SecItemDelete
+import platform.Security.SecItemUpdate
+import platform.Security.errSecDuplicateItem
 import platform.Security.errSecSuccess
 import platform.Security.kSecAttrAccessible
 import platform.Security.kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
@@ -69,7 +71,6 @@ internal class IosKeychainE2eeKeyStorage : E2eeKeyStorage {
     }
 
     override suspend fun save(key: ByteArray) {
-        clear()
         val attributes = baseQuery().apply {
             set(cfToObject(kSecValueData), key.toNSData())
             set(
@@ -77,8 +78,25 @@ internal class IosKeychainE2eeKeyStorage : E2eeKeyStorage {
                 cfToObject(kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly),
             )
         }
-        withQueryDictionary(attributes) { queryRef ->
-            SecItemAdd(queryRef, null)
+        val added = withQueryDictionary(attributes) { queryRef -> SecItemAdd(queryRef, null) }
+        when (added) {
+            errSecSuccess -> return
+            errSecDuplicateItem -> {
+                // Запись уже есть: обновляем значение на месте. Старый порядок
+                // (delete → add) терял ключ, если `add` падал, например пока
+                // устройство заблокировано.
+                val values = NSMutableDictionary().apply {
+                    set(cfToObject(kSecValueData), key.toNSData())
+                }
+                val updated = withQueryDictionary(values) { valuesRef ->
+                    withQueryDictionary(baseQuery()) { queryRef ->
+                        SecItemUpdate(queryRef, valuesRef)
+                    }
+                }
+                if (updated != errSecSuccess) throw KeychainWriteException(updated)
+            }
+
+            else -> throw KeychainWriteException(added)
         }
     }
 
@@ -143,3 +161,14 @@ internal class IosKeychainE2eeKeyStorage : E2eeKeyStorage {
 
 internal actual fun createE2eeKeyStorage(platformContext: Any?): E2eeKeyStorage =
     IosKeychainE2eeKeyStorage()
+
+/**
+ * Keychain отказал в записи.
+ *
+ * Статус нужен вызывающему: на симуляторе без host-app Keychain отдаёт
+ * `errSecNotAvailable`, и это ограничение окружения, а не ошибка кода.
+ * [SecureE2eeKey][io.github.slavikjunior.syncclip.core.datastore.SecureE2eeKey]
+ * логирует сбой и продолжает работать с ключом в памяти.
+ */
+internal class KeychainWriteException(val status: Int) :
+    IllegalStateException("Keychain write failed: status=$status")

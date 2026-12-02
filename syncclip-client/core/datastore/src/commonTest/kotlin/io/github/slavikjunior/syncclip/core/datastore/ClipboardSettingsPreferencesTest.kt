@@ -138,8 +138,7 @@ internal class ClipboardSettingsPreferencesTest {
     /**
      * Валидация на записи не спасает от повреждённого файла: `ttlHours = 0`
      * сделал бы cutoff в будущем, и вытеснение удалило бы всю историю.
-     */
-    @Test
+     */    @Test
     fun `invalid limits read from disk are replaced by defaults`() = runTest {
         val raw = InMemoryPreferencesDataStore()
         raw.updateData { preferences ->
@@ -155,6 +154,24 @@ internal class ClipboardSettingsPreferencesTest {
         assertEquals(ClipboardSettings.DEFAULT_MAX_ENTRIES, settings.maxEntries)
         assertEquals(ClipboardSettings.DEFAULT_TTL_HOURS, settings.ttlHours)
         assertEquals(ClipboardSettings.DEFAULT_MAX_BYTES, settings.maxBytes)
+    }
+
+    /**
+     * Пауза отменяется кнопкой «Продолжить»: поток обязан увидеть новое
+     * значение сразу, а не после исходного дедлайна (в UI — до 60 минут).
+     */
+    @Test
+    fun `pause can be cancelled before its deadline`() = runTest {
+        val base = 1_000_000L
+        val store = createClipboardSettingsStore(dataStore) { base + testScheduler.currentTime }
+        store.setPauseUntil(base + 60_000)
+        assertFalse(store.current().isOnline)
+
+        val online = async { store.state.first { it.isOnline } }
+        store.clearPause()
+
+        assertTrue(online.await().isOnline)
+        assertEquals(null, online.await().pauseUntilMillis)
     }
 }
 

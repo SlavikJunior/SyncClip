@@ -116,7 +116,15 @@ internal class WindowsRunKey(
         runReg("delete", RUN_KEY, "/v", VALUE_NAME, "/f")
     }
 
-    override fun exists(): Boolean = true
+    override fun exists(): Boolean {
+        // Без запроса к реестру переключатель всегда показывал «включено»,
+        // даже если запись удалили извне.
+        val process = ProcessBuilder("reg", "query", RUN_KEY, "/v", VALUE_NAME)
+            .redirectErrorStream(true)
+            .start()
+        val output = process.inputStream.bufferedReader().use { it.readText() }
+        return process.waitFor() == 0 && output.contains(VALUE_NAME, ignoreCase = true)
+    }
 
     private fun runReg(vararg args: String) {
         val process = ProcessBuilder("reg", *args)

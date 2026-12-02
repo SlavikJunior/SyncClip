@@ -4,6 +4,8 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -41,11 +43,14 @@ internal class AndroidKeystoreE2eeKeyStorage(
             val temporary = File(file.parentFile, "$KEY_FILE_NAME.tmp")
             try {
                 temporary.writeBytes(encrypted)
-                if (!temporary.renameTo(file)) {
-                    // File.renameTo не перезаписывает существующий файл.
-                    file.delete()
-                    check(temporary.renameTo(file)) { "cannot replace E2EE key file" }
-                }
+                // Атомарная замена: delete+rename оставлял окно без ключа,
+                // если процесс убивали между шагами.
+                Files.move(
+                    temporary.toPath(),
+                    file.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE,
+                )
             } finally {
                 temporary.delete()
             }

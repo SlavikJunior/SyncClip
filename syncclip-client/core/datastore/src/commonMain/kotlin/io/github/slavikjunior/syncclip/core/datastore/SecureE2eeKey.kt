@@ -14,8 +14,9 @@ import kotlinx.coroutines.sync.withLock
  * Массив копируется на входе и выходе: вызывающий код не должен иметь
  * возможности изменить ключ, который уже используется транспортом.
  *
- * [hydrate] идемпотентен: параллельные вызовы сериализуются мьютексом, иначе
- * два стартовых экрана прочитали бы хранилище дважды.
+ * [hydrate], [setKey] и [clear] сериализованы одним мьютексом: иначе медленное
+ * чтение хранилища в [hydrate] затирало бы только что введённый ключ, а выход
+ * из аккаунта оставлял бы ключ в памяти до перезапуска.
  */
 internal class SecureE2eeKey(
     private val storage: E2eeKeyStorage,
@@ -49,13 +50,19 @@ internal class SecureE2eeKey(
         // Сбой Keystore/Keychain не должен ломать текущую сессию: ключ останется
         // в памяти, а при следующем запуске пользователь введёт пароль снова.
         ignoreFailure("SecureE2eeKey.setKey") { storage.save(key) }
-        state.value = key.copyOf()
-        hydrated = true
+        mutex.withLock {
+            state.value = key.copyOf()
+            hydrated = true
+        }
     }
 
     override suspend fun clear() {
-        storage.clear()
-        state.value = null
-        hydrated = true
+        // Состояние чистим даже при сбое хранилища: иначе ключ останется в памяти
+        // после выхода из аккаунта.
+        ignoreFailure("SecureE2eeKey.clear") { storage.clear() }
+        mutex.withLock {
+            state.value = null
+            hydrated = true
+        }
     }
 }
