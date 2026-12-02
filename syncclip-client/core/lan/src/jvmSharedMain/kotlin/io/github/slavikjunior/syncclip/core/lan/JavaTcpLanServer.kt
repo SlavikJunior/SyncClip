@@ -1,5 +1,6 @@
 package io.github.slavikjunior.syncclip.core.lan
 
+import io.github.slavikjunior.syncclip.core.platform.AppLog
 import io.github.slavikjunior.syncclip.core.platform.FailureLog
 import io.github.slavikjunior.syncclip.core.platform.ignoreFailure
 import java.io.IOException
@@ -48,6 +49,7 @@ internal class JavaTcpLanServer(
                 bind(InetSocketAddress(0))
             }
             serverSocket = server
+            AppLog.i("LanServer", "listening", "port" to server.localPort)
             acceptJob = scope.launch {
                 while (isActive) {
                     val client = try {
@@ -56,13 +58,23 @@ internal class JavaTcpLanServer(
                         // Сбой отдельного accept (EMFILE, сброс соединения на
                         // уровне ОС) не должен навсегда выключать LAN-приём:
                         // иначе mDNS продолжит анонсировать «живой» порт.
-                        if (server.isClosed) break
+                        if (server.isClosed) {
+                            AppLog.d("LanServer", "accept loop ended: socket closed")
+                            break
+                        }
+                        AppLog.w("LanServer", "accept failed, retrying", "delayMs" to ACCEPT_RETRY_DELAY_MILLIS)
                         delay(ACCEPT_RETRY_DELAY_MILLIS)
                         continue
                     }
                     // Соединение — отдельный ребёнок SupervisorJob: падение
                     // обработчика одного пира не должно отменять acceptJob.
                     clients.add(client)
+                    AppLog.d(
+                        "LanServer",
+                        "connection accepted",
+                        "remote" to client.remoteSocketAddress?.toString(),
+                        "clients" to clients.size,
+                    )
                     scope.launch {
                         // `getInputStream()` бросает, если пир закрыл связь сразу
                         // после accept (сканирование портов): сокет закрываем,
@@ -70,6 +82,7 @@ internal class JavaTcpLanServer(
                         val stream = try {
                             JavaLanRawStream(client)
                         } catch (_: Exception) {
+                            AppLog.w("LanServer", "stream open failed, closing socket")
                             ignoreFailure("JavaTcpLanServer.accept") { client.close() }
                             clients.remove(client)
                             return@launch
@@ -86,6 +99,7 @@ internal class JavaTcpLanServer(
                         } finally {
                             clients.remove(client)
                             stream.close()
+                            AppLog.d("LanServer", "connection closed", "clients" to clients.size)
                         }
                     }
                 }
@@ -98,6 +112,9 @@ internal class JavaTcpLanServer(
     }
 
     private fun stopInternal() {
+        if (serverSocket != null) {
+            AppLog.i("LanServer", "stop", "clients" to clients.size)
+        }
         acceptJob?.cancel()
         acceptJob = null
         // Сначала закрываем клиентов: их обработчики должны завершиться, а не

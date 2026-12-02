@@ -1,5 +1,6 @@
 package io.github.slavikjunior.syncclip.core.lan
 
+import io.github.slavikjunior.syncclip.core.platform.AppLog
 import io.github.slavikjunior.syncclip.core.platform.ignoreFailure
 import javax.jmdns.JmDNS
 import javax.jmdns.ServiceEvent
@@ -31,7 +32,11 @@ internal class JmDnsLanDiscovery(
     private val found = mutableMapOf<String, LanPeer>()
 
     override suspend fun start() = withContext(Dispatchers.IO) {
-        if (jmDns != null) return@withContext
+        if (jmDns != null) {
+            AppLog.d("LanMdns", "start ignored: already started")
+            return@withContext
+        }
+        AppLog.i("LanMdns", "create", "deviceId" to advertisement.deviceId, "port" to advertisement.port)
         val instance = JmDNS.create()
         jmDns = instance
 
@@ -48,9 +53,11 @@ internal class JmDnsLanDiscovery(
         )
         instance.registerService(info)
         registered = info
+        AppLog.i("LanMdns", "service registered", "name" to info.name)
 
         val serviceListener = object : ServiceListener {
             override fun serviceAdded(event: ServiceEvent) {
+                AppLog.d("LanMdns", "service added", "name" to event.name)
                 // `true` — ждать полного резолва, иначе hostAddresses пустые.
                 instance.requestServiceInfo(event.type, event.name, true)
             }
@@ -60,15 +67,18 @@ internal class JmDnsLanDiscovery(
             }
 
             override fun serviceRemoved(event: ServiceEvent) {
+                AppLog.i("LanMdns", "service removed", "name" to event.name)
                 remove(event.name)
             }
         }
         instance.addServiceListener(SERVICE_TYPE, serviceListener)
         listener = serviceListener
+        AppLog.i("LanMdns", "listening", "type" to SERVICE_TYPE)
     }
 
     override suspend fun stop() = withContext(Dispatchers.IO) {
         val instance = jmDns ?: return@withContext
+        AppLog.i("LanMdns", "stop", "peers" to found.size)
         listener?.let { service ->
             ignoreFailure("JmDnsLanDiscovery.stop") { instance.removeServiceListener(SERVICE_TYPE, service) }
         }
@@ -86,15 +96,33 @@ internal class JmDnsLanDiscovery(
     }
 
     private fun onResolved(info: ServiceInfo) {
-        val userId = info.getPropertyString("userId") ?: return
+        val userId = info.getPropertyString("userId")
+        if (userId == null) {
+            AppLog.d("LanMdns", "resolved: no userId", "name" to info.name)
+            return
+        }
         val deviceId = info.getPropertyString("deviceId") ?: info.name
-        if (userId != advertisement.userId) return
-        if (deviceId == advertisement.deviceId) return
+        if (userId != advertisement.userId) {
+            AppLog.v("LanMdns", "resolved: foreign user", "name" to info.name)
+            return
+        }
+        if (deviceId == advertisement.deviceId) {
+            AppLog.v("LanMdns", "resolved: self", "deviceId" to deviceId)
+            return
+        }
 
         val address = info.inet4Addresses.firstOrNull()
             ?: info.inetAddresses.firstOrNull()
-            ?: return
-        val host = address.hostAddress ?: return
+        if (address == null) {
+            AppLog.w("LanMdns", "resolved: no address", "deviceId" to deviceId)
+            return
+        }
+        val host = address.hostAddress
+        if (host == null) {
+            AppLog.w("LanMdns", "resolved: no hostAddress", "deviceId" to deviceId)
+            return
+        }
+        AppLog.i("LanMdns", "peer resolved", "deviceId" to deviceId, "host" to host, "port" to info.port)
 
         synchronized(found) {
             found[deviceId] = LanPeer(

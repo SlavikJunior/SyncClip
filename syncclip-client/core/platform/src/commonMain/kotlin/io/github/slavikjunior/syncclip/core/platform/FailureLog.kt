@@ -3,19 +3,18 @@ package io.github.slavikjunior.syncclip.core.platform
 /**
  * Журнал сбоев, которые не должны ломать текущий сценарий (INV-21).
  *
- * Отдельной logging-зависимости в проекте нет (AGENTS.md: новые зависимости —
- * только с апрувом), поэтому сообщение уходит в стандартный вывод платформы:
- * Logcat видит `System.out`, Desktop — консоль, iOS — лог Xcode. Этого
- * достаточно, чтобы best-effort сбой не исчезал молча, но приложение
- * продолжало работать.
+ * Раньше это был `println`; теперь запись идёт в общий [AppLog] с уровнем WARN
+ * и полями `type`/`message` — так сбой виден и в Logcat, и в файле, который
+ * потом забирается с устройства. API оставлен прежним, чтобы не трогать
+ * существующие вызовы и `ignoreFailure`.
  */
 public object FailureLog {
 
-    /** Префикс, по которому сообщения SyncClip ищутся в консоли платформы. */
-    public const val TAG: String = "SyncClip"
+    /** Префикс, по которому записи SyncClip ищутся в консоли платформы. */
+    public const val TAG: String = AppLog.TAG
 
     public fun report(source: String, error: Throwable) {
-        println("$TAG/$source: ${error::class.simpleName}: ${error.message ?: error}")
+        AppLog.w(source, "failure", "type" to error::class.simpleName, "message" to error.message)
     }
 }
 

@@ -3,6 +3,7 @@ package io.github.slavikjunior.syncclip.core.lan
 import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import io.github.slavikjunior.syncclip.core.platform.AppLog
 import io.github.slavikjunior.syncclip.core.platform.FailureLog
 import io.github.slavikjunior.syncclip.core.platform.ignoreFailure
 import java.util.ArrayDeque
@@ -39,7 +40,11 @@ internal class AndroidNsdLanDiscovery(
     private var discovery: NsdManager.DiscoveryListener? = null
 
     override suspend fun start() = withContext(Dispatchers.Main) {
-        if (discovery != null) return@withContext
+        if (discovery != null) {
+            AppLog.d("LanNsd", "start ignored: already started")
+            return@withContext
+        }
+        AppLog.i("LanNsd", "register", "deviceId" to advertisement.deviceId, "port" to advertisement.port)
 
         val info = NsdServiceInfo().apply {
             serviceName = advertisement.deviceId
@@ -49,7 +54,9 @@ internal class AndroidNsdLanDiscovery(
             setAttribute("deviceId", advertisement.deviceId)
         }
         val registrationListener = object : NsdManager.RegistrationListener {
-            override fun onServiceRegistered(info: NsdServiceInfo) = Unit
+            override fun onServiceRegistered(info: NsdServiceInfo) {
+                AppLog.i("LanNsd", "service registered", "name" to info.serviceName)
+            }
 
             override fun onRegistrationFailed(info: NsdServiceInfo, errorCode: Int) {
                 // Без записи в журнал пир не узнает, что нас не видно по LAN, и
@@ -58,6 +65,7 @@ internal class AndroidNsdLanDiscovery(
                     "AndroidNsdLanDiscovery.register",
                     IllegalStateException("NSD registration failed: $errorCode"),
                 )
+                AppLog.e("LanNsd", "registration failed", null, "errorCode" to errorCode)
                 registration = null
             }
 
@@ -69,6 +77,7 @@ internal class AndroidNsdLanDiscovery(
 
         val discoveryListener = object : NsdManager.DiscoveryListener {
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
+                AppLog.e("LanNsd", "discovery start failed", null, "errorCode" to errorCode)
                 FailureLog.report(
                     "AndroidNsdLanDiscovery.start",
                     IllegalStateException("NSD discovery failed: $errorCode"),
@@ -81,11 +90,16 @@ internal class AndroidNsdLanDiscovery(
 
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) = Unit
 
-            override fun onDiscoveryStarted(serviceType: String) = Unit
+            override fun onDiscoveryStarted(serviceType: String) {
+                AppLog.i("LanNsd", "discovery started", "type" to serviceType)
+            }
 
-            override fun onDiscoveryStopped(serviceType: String) = Unit
+            override fun onDiscoveryStopped(serviceType: String) {
+                AppLog.i("LanNsd", "discovery stopped", "type" to serviceType)
+            }
 
             override fun onServiceFound(serviceInfo: NsdServiceInfo) {
+                AppLog.d("LanNsd", "service found", "name" to serviceInfo.serviceName)
                 synchronized(queue) {
                     queue.addLast(serviceInfo)
                     if (!resolving) resolveNext()
@@ -95,6 +109,7 @@ internal class AndroidNsdLanDiscovery(
             override fun onServiceLost(serviceInfo: NsdServiceInfo) {
                 synchronized(found) {
                     val removed = found.remove(serviceInfo.serviceName) != null
+                    AppLog.i("LanNsd", "service lost", "name" to serviceInfo.serviceName, "removed" to removed)
                     if (removed) state.value = found.values.toList()
                 }
             }
@@ -104,6 +119,7 @@ internal class AndroidNsdLanDiscovery(
     }
 
     override suspend fun stop() = withContext(Dispatchers.Main) {
+        AppLog.i("LanNsd", "stop", "peers" to found.size)
         discovery?.let { service ->
             ignoreFailure("AndroidNsdLanDiscovery.stop") { manager.stopServiceDiscovery(service) }
         }
@@ -137,6 +153,12 @@ internal class AndroidNsdLanDiscovery(
                 next,
                 object : NsdManager.ResolveListener {
                     override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+                        AppLog.w(
+                            "LanNsd",
+                            "resolve failed",
+                            "name" to serviceInfo.serviceName,
+                            "errorCode" to errorCode,
+                        )
                         synchronized(queue) { resolving = false; resolveNextLocked() }
                     }
 
@@ -159,12 +181,31 @@ internal class AndroidNsdLanDiscovery(
     }
 
     private fun onResolved(info: NsdServiceInfo) {
-        val attributes = info.attributes ?: return
-        val userId = attributes["userId"]?.decodeToString() ?: return
+        val attributes = info.attributes
+        if (attributes == null) {
+            AppLog.d("LanNsd", "resolved: no attributes", "name" to info.serviceName)
+            return
+        }
+        val userId = attributes["userId"]?.decodeToString()
+        if (userId == null) {
+            AppLog.d("LanNsd", "resolved: no userId", "name" to info.serviceName)
+            return
+        }
         val deviceId = attributes["deviceId"]?.decodeToString() ?: info.serviceName
-        if (userId != advertisement.userId) return
-        if (deviceId == advertisement.deviceId) return
-        val host = info.host?.hostAddress ?: return
+        if (userId != advertisement.userId) {
+            AppLog.v("LanNsd", "resolved: foreign user", "name" to info.serviceName)
+            return
+        }
+        if (deviceId == advertisement.deviceId) {
+            AppLog.v("LanNsd", "resolved: self", "deviceId" to deviceId)
+            return
+        }
+        val host = info.host?.hostAddress
+        if (host == null) {
+            AppLog.w("LanNsd", "resolved: no host", "deviceId" to deviceId)
+            return
+        }
+        AppLog.i("LanNsd", "peer resolved", "deviceId" to deviceId, "host" to host, "port" to info.port)
 
         synchronized(found) {
             found[deviceId] = LanPeer(

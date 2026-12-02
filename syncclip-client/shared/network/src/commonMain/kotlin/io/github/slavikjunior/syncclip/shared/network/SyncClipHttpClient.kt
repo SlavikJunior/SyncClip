@@ -22,6 +22,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.util.AttributeKey
 import kotlinx.serialization.json.Json
+import kotlin.time.TimeSource
 
 /**
  * Ручное управление рукопожатием: WS переподключает `SyncTransport`, а тело
@@ -55,6 +56,27 @@ public class SyncClipHttpClient(
     }
 
     init {
+        // Тайминги и исход каждого HTTP-вызова: без них в логах видно «запрос
+        // был», но не видно «сколько ждали» и «чем закончилось».
+        client.plugin(HttpSend).intercept { request ->
+            val path = request.url.build().encodedPath
+            val method = request.method.value
+            val started = TimeSource.Monotonic.markNow()
+            NetworkLog.write("-> $method $path")
+            try {
+                val call = execute(request)
+                NetworkLog.write(
+                    "<- $method $path ${call.response.status.value} ${started.elapsedNow().inWholeMilliseconds}ms",
+                )
+                call
+            } catch (error: Throwable) {
+                NetworkLog.write(
+                    "!! $method $path ${error::class.simpleName}: ${error.message} " +
+                        "${started.elapsedNow().inWholeMilliseconds}ms",
+                )
+                throw error
+            }
+        }
         tokenRefresher?.let { refresher ->
             client.plugin(HttpSend).intercept { request ->
                 val call = execute(request)
@@ -127,7 +149,7 @@ public class SyncClipHttpClient(
             // Только метод/URL/статус: тела запросов не логируются (SEC-06).
             logger = object : Logger {
                 override fun log(message: String) {
-                    println("SyncClip HTTP: $message")
+                    NetworkLog.write(message)
                 }
             }
             level = LogLevel.INFO
@@ -199,8 +221,14 @@ public class SyncClipHttpClient(
         /** Установка соединения: мобильная сеть после пробуждения может думать. */
         const val CONNECT_TIMEOUT_MILLIS = 10_000L
 
-        /** Тишина в сокете дольше — соединение считается мёртвым. */
-        const val SOCKET_TIMEOUT_MILLIS = 20_000L
+        /**
+         * Тишина в сокете дольше — соединение считается мёртвым.
+         *
+         * Значение обязано быть больше серверного ping-периода (30 с): иначе
+         * простаивающий WebSocket умирает по таймауту раньше, чем сервер
+         * пришлёт свой ping, и транспорт переподключается каждые 20 секунд.
+         */
+        const val SOCKET_TIMEOUT_MILLIS = 45_000L
 
         /** Ping WebSocket: быстрее серверного простоя, медленнее UI-таймаута. */
         const val WS_PING_INTERVAL_MILLIS = 20_000L

@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
+import io.github.slavikjunior.syncclip.core.platform.AppLog
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -38,7 +39,15 @@ internal class ClipboardSettingsPreferences(
         // должен ронять коллекторов: `viewModelScope.launch { state.collect }`
         // на Android убил бы процесс, а транспорты перезапускались бы вечно.
         // Как у [E2eeLockoutPreferences]: считаем, что настроек нет.
-        .catch { emit(emptyPreferences()) }
+        .catch { error ->
+            AppLog.w(
+                "ClipboardSettings",
+                "read failed, using defaults",
+                "type" to error::class.simpleName,
+                "message" to error.message,
+            )
+            emit(emptyPreferences())
+        }
         .map { preferences ->
             preferences.toSettings() to (preferences[IS_ONLINE] ?: true)
         }
@@ -60,9 +69,18 @@ internal class ClipboardSettingsPreferences(
         }
 
     override suspend fun current(): ClipboardSettings =
-        runCatching { state.first() }.getOrDefault(ClipboardSettings())
+        runCatching { state.first() }.getOrElse { error ->
+            AppLog.w(
+                "ClipboardSettings",
+                "current() failed, using defaults",
+                "type" to error::class.simpleName,
+                "message" to error.message,
+            )
+            ClipboardSettings()
+        }
 
     override suspend fun setOnline(isOnline: Boolean) {
+        AppLog.i("ClipboardSettings", "write:isOnline", "value" to isOnline)
         dataStore.edit { preferences ->
             preferences[IS_ONLINE] = isOnline
             // Ручное выключение отменяет запланированную паузу.
@@ -71,23 +89,36 @@ internal class ClipboardSettingsPreferences(
     }
 
     override suspend fun setAutoInsert(autoInsert: Boolean) {
+        AppLog.i("ClipboardSettings", "write:autoInsert", "value" to autoInsert)
         dataStore.edit { preferences -> preferences[AUTO_INSERT] = autoInsert }
     }
 
     override suspend fun setMaxEntries(value: Int): Boolean {
-        if (!HistoryLimitsRules.isValidEntries(value)) return false
+        if (!HistoryLimitsRules.isValidEntries(value)) {
+            AppLog.w("ClipboardSettings", "reject:maxEntries", "value" to value)
+            return false
+        }
+        AppLog.i("ClipboardSettings", "write:maxEntries", "value" to value)
         dataStore.edit { preferences -> preferences[MAX_ENTRIES] = value }
         return true
     }
 
     override suspend fun setTtlHours(value: Int): Boolean {
-        if (!HistoryLimitsRules.isValidTtlHours(value)) return false
+        if (!HistoryLimitsRules.isValidTtlHours(value)) {
+            AppLog.w("ClipboardSettings", "reject:ttlHours", "value" to value)
+            return false
+        }
+        AppLog.i("ClipboardSettings", "write:ttlHours", "value" to value)
         dataStore.edit { preferences -> preferences[TTL_HOURS] = value }
         return true
     }
 
     override suspend fun setMaxBytes(value: Long): Boolean {
-        if (!HistoryLimitsRules.isValidBytes(value)) return false
+        if (!HistoryLimitsRules.isValidBytes(value)) {
+            AppLog.w("ClipboardSettings", "reject:maxBytes", "value" to value)
+            return false
+        }
+        AppLog.i("ClipboardSettings", "write:maxBytes", "value" to value)
         dataStore.edit { preferences -> preferences[MAX_BYTES] = value }
         return true
     }
@@ -97,7 +128,23 @@ internal class ClipboardSettingsPreferences(
         ttlHours: Int,
         maxBytes: Long,
     ): Boolean {
-        if (!HistoryLimitsRules.validate(maxEntries, ttlHours, maxBytes)) return false
+        if (!HistoryLimitsRules.validate(maxEntries, ttlHours, maxBytes)) {
+            AppLog.w(
+                "ClipboardSettings",
+                "reject:historyLimits",
+                "maxEntries" to maxEntries,
+                "ttlHours" to ttlHours,
+                "maxBytes" to maxBytes,
+            )
+            return false
+        }
+        AppLog.i(
+            "ClipboardSettings",
+            "write:historyLimits",
+            "maxEntries" to maxEntries,
+            "ttlHours" to ttlHours,
+            "maxBytes" to maxBytes,
+        )
         dataStore.edit { preferences ->
             preferences[MAX_ENTRIES] = maxEntries
             preferences[TTL_HOURS] = ttlHours
@@ -107,10 +154,12 @@ internal class ClipboardSettingsPreferences(
     }
 
     override suspend fun setPauseUntil(untilMillis: Long) {
+        AppLog.i("ClipboardSettings", "write:pauseUntil", "untilMillis" to untilMillis)
         dataStore.edit { preferences -> preferences[PAUSE_UNTIL] = untilMillis }
     }
 
     override suspend fun clearPause() {
+        AppLog.i("ClipboardSettings", "write:clearPause")
         dataStore.edit { preferences -> preferences.remove(PAUSE_UNTIL) }
     }
 

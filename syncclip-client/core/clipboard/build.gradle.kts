@@ -2,6 +2,16 @@ plugins {
     id("convention.kmp.library")
 }
 
+kotlin {
+    sourceSets {
+        commonMain.dependencies {
+            // Журнал рантайма (AppLog) — только контракт, платформенные sink'и
+            // подключает точка входа.
+            implementation(project(":core:platform"))
+        }
+    }
+}
+
 /**
  * Доступ к системному буферу обмена.
  *

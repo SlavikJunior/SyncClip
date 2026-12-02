@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import io.github.slavikjunior.syncclip.core.platform.AppLog
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
@@ -26,15 +27,38 @@ internal class AppSettingsPreferences(
 ) : AppSettingsStore {
 
     override val state: Flow<AppSettings> = dataStore.data
-        .catch { emit(emptyPreferences()) }
+        .catch { error ->
+            AppLog.w(
+                "AppSettings",
+                "read failed, using defaults",
+                "type" to error::class.simpleName,
+                "message" to error.message,
+            )
+            emit(emptyPreferences())
+        }
         .map { preferences -> preferences.toSettings() }
 
     override suspend fun current(): AppSettings =
-        runCatching { state.first() }.getOrDefault(AppSettings())
+        runCatching { state.first() }.getOrElse { error ->
+            AppLog.w(
+                "AppSettings",
+                "current() failed, using defaults",
+                "type" to error::class.simpleName,
+                "message" to error.message,
+            )
+            AppSettings()
+        }
 
     override suspend fun setTheme(mode: String, preset: String): Boolean {
-        if (!AppSettingsRules.isValidThemeMode(mode)) return false
-        if (!AppSettingsRules.isValidThemePreset(preset)) return false
+        if (!AppSettingsRules.isValidThemeMode(mode)) {
+            AppLog.w("AppSettings", "reject:themeMode", "mode" to mode)
+            return false
+        }
+        if (!AppSettingsRules.isValidThemePreset(preset)) {
+            AppLog.w("AppSettings", "reject:themePreset", "preset" to preset)
+            return false
+        }
+        AppLog.i("AppSettings", "write:theme", "mode" to mode, "preset" to preset)
         dataStore.edit { preferences ->
             preferences[THEME_MODE] = mode
             preferences[THEME_PRESET] = preset
@@ -43,16 +67,30 @@ internal class AppSettingsPreferences(
     }
 
     override suspend fun setRandomThemeSeed(seed: Long) {
+        AppLog.i("AppSettings", "write:randomThemeSeed", "seed" to seed)
         dataStore.edit { preferences -> preferences[RANDOM_THEME_SEED] = seed }
     }
 
     override suspend fun setFontScale(scale: Float): Boolean {
-        if (!AppSettingsRules.isValidFontScale(scale)) return false
+        if (!AppSettingsRules.isValidFontScale(scale)) {
+            AppLog.w("AppSettings", "reject:fontScale", "scale" to scale)
+            return false
+        }
+        AppLog.i("AppSettings", "write:fontScale", "scale" to scale)
         dataStore.edit { preferences -> preferences[FONT_SCALE] = scale }
         return true
     }
 
     override suspend fun setNotifications(settings: NotificationSettings) {
+        AppLog.i(
+            "AppSettings",
+            "write:notifications",
+            "newCopies" to settings.newCopies,
+            "newDevice" to settings.newDevice,
+            "failedSignIn" to settings.failedSignIn,
+            "sound" to settings.sound,
+            "vibration" to settings.vibration,
+        )
         dataStore.edit { preferences ->
             preferences[NOTIFY_NEW_COPIES] = settings.newCopies
             preferences[NOTIFY_NEW_DEVICE] = settings.newDevice
@@ -63,11 +101,25 @@ internal class AppSettingsPreferences(
     }
 
     override suspend fun setAutoClearSensitive(enabled: Boolean) {
+        AppLog.i("AppSettings", "write:autoClearSensitive", "enabled" to enabled)
         dataStore.edit { preferences -> preferences[AUTO_CLEAR_SENSITIVE] = enabled }
     }
 
     override suspend fun setBiometricLock(enabled: Boolean, timeoutMinutes: Int): Boolean {
-        if (!AppSettingsRules.isValidTimeout(timeoutMinutes)) return false
+        if (!AppSettingsRules.isValidTimeout(timeoutMinutes)) {
+            AppLog.w(
+                "AppSettings",
+                "reject:biometricTimeout",
+                "timeoutMinutes" to timeoutMinutes,
+            )
+            return false
+        }
+        AppLog.i(
+            "AppSettings",
+            "write:biometricLock",
+            "enabled" to enabled,
+            "timeoutMinutes" to timeoutMinutes,
+        )
         dataStore.edit { preferences ->
             preferences[BIOMETRIC_LOCK] = enabled
             preferences[BIOMETRIC_TIMEOUT_MINUTES] = timeoutMinutes
@@ -76,11 +128,16 @@ internal class AppSettingsPreferences(
     }
 
     override suspend fun setPrivacyMode(enabled: Boolean) {
+        AppLog.i("AppSettings", "write:privacyMode", "enabled" to enabled)
         dataStore.edit { preferences -> preferences[PRIVACY_MODE] = enabled }
     }
 
     override suspend fun setSessionTimeoutMinutes(minutes: Int): Boolean {
-        if (!AppSettingsRules.isValidSessionTimeout(minutes)) return false
+        if (!AppSettingsRules.isValidSessionTimeout(minutes)) {
+            AppLog.w("AppSettings", "reject:sessionTimeout", "minutes" to minutes)
+            return false
+        }
+        AppLog.i("AppSettings", "write:sessionTimeout", "minutes" to minutes)
         dataStore.edit { preferences -> preferences[SESSION_TIMEOUT_MINUTES] = minutes }
         return true
     }

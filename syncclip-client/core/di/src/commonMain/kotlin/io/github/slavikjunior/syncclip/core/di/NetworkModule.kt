@@ -4,6 +4,8 @@ import io.github.slavikjunior.syncclip.core.datastore.SessionRefreshOutcome
 import io.github.slavikjunior.syncclip.core.datastore.SessionRefresher
 import io.github.slavikjunior.syncclip.core.datastore.SessionStore
 import io.github.slavikjunior.syncclip.core.datastore.publishSharedEndpoint
+import io.github.slavikjunior.syncclip.core.platform.AppLog
+import io.github.slavikjunior.syncclip.shared.network.NetworkLog
 import io.github.slavikjunior.syncclip.shared.network.SyncClipHttpClient
 import io.github.slavikjunior.syncclip.shared.network.TokenRefreshOutcome
 import io.github.slavikjunior.syncclip.shared.network.TokenRefresher
@@ -30,6 +32,9 @@ public fun networkModule(): Module = module {
         val resolver = this
         val session = getOrNull<SessionStore>()
         val baseUrl = getOrNull<String>(named("apiBaseUrl")) ?: defaultBaseUrl
+        // Сетевая диагностика идёт в общий журнал: модуль `shared:network` не
+        // зависит от `:core:platform`, подмену делает composition root.
+        NetworkLog.writer = { message -> AppLog.d("Http", message) }
         // iOS Share Extension шлёт пакет на тот же адрес, что и приложение.
         publishSharedEndpoint(baseUrl)
         SyncClipHttpClient(

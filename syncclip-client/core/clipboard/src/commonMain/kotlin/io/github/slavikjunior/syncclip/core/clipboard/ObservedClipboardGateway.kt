@@ -1,5 +1,6 @@
 package io.github.slavikjunior.syncclip.core.clipboard
 
+import io.github.slavikjunior.syncclip.core.platform.AppLog
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.mapNotNull
@@ -56,7 +57,11 @@ internal class ObservedClipboardGateway(
         systemClipboard.read()?.takeIf { it.isNotBlank() }
 
     override suspend fun insert(text: String) {
-        if (text.isBlank()) return
+        if (text.isBlank()) {
+            AppLog.v("Clipboard", "insert skipped: blank")
+            return
+        }
+        AppLog.d("Clipboard", "insert", "text" to AppLog.fingerprint(text))
         val now = clock.nowMillis()
         mutex.withLock {
             injectedText = text
@@ -70,6 +75,12 @@ internal class ObservedClipboardGateway(
             // пользователем было бы отброшено как собственное эхо.
             // Снимаем только СВОЮ метку: параллельный `insert` мог уже поставить
             // свою, и её нельзя терять.
+            AppLog.w(
+                "Clipboard",
+                "insert failed",
+                "type" to failure::class.simpleName,
+                "message" to failure.message,
+            )
             mutex.withLock {
                 if (injectedText == text && injectedAtMillis == now) {
                     injectedText = null
@@ -84,23 +95,37 @@ internal class ObservedClipboardGateway(
 
     private suspend fun accept(change: ClipboardChange): ClipboardCapture? = mutex.withLock {
         val text = change.text
-        if (text.isBlank()) return@withLock null
-        if (ClipboardLimits.utf8Size(text) > maxTextBytes) return@withLock null
+        if (text.isBlank()) {
+            AppLog.v("Clipboard", "ignore: blank")
+            return@withLock null
+        }
+        val bytes = ClipboardLimits.utf8Size(text)
+        if (bytes > maxTextBytes) {
+            AppLog.d("Clipboard", "ignore: oversize", "bytes" to bytes, "limit" to maxTextBytes)
+            return@withLock null
+        }
 
         val now = clock.nowMillis()
         if (isOwnInjection(text, now)) {
             // Метка одноразовая: следующее такое же событие уже может быть
             // осознанным копированием пользователя.
+            AppLog.v("Clipboard", "ignore: own injection echo", "bytes" to bytes)
             injectedText = null
             return@withLock null
         }
         if (lastAcceptedText == text && now - lastAcceptedAtMillis <= duplicateWindowMillis) {
+            AppLog.v(
+                "Clipboard",
+                "ignore: duplicate within window",
+                "elapsedMs" to (now - lastAcceptedAtMillis),
+            )
             return@withLock null
         }
 
         lastAcceptedText = text
         lastAcceptedAtMillis = now
         lastCaptureMillis.value = now
+        AppLog.d("Clipboard", "accepted local copy", "bytes" to bytes, "at" to now)
         ClipboardCapture(text = text, capturedAtMillis = now)
     }
 
