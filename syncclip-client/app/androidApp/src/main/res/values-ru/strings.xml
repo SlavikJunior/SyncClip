@@ -2,6 +2,7 @@
     <string name="app_name">SyncClip</string>
     <string name="capture_done">Сохранено в SyncClip</string>
     <string name="capture_empty">Нечего отправить</string>
+    <string name="capture_failed">Не удалось сохранить</string>
     <string name="tile_capture_label">Захватить буфер</string>
     <string name="push_new_clip_title">Новая копия</string>
     <string name="push_new_clip_body">С устройства %1$s</string>

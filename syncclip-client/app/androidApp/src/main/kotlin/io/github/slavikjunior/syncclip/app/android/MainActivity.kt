@@ -9,11 +9,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import io.github.slavikjunior.syncclip.app.android.documents.ActivityDocumentGatewayProvider
 import io.github.slavikjunior.syncclip.app.android.documents.AndroidDocumentGateway
 import io.github.slavikjunior.syncclip.app.android.security.AndroidBiometricAuthenticator
 import io.github.slavikjunior.syncclip.app.common.ui.SyncClipApp
 import io.github.slavikjunior.syncclip.core.platform.BiometricAuthenticator
-import io.github.slavikjunior.syncclip.core.platform.DocumentGateway
 import org.koin.core.context.loadKoinModules
 import org.koin.dsl.module
 
@@ -30,10 +30,12 @@ class MainActivity : ComponentActivity() {
         // (SAF) и подтверждение личности (Keyguard). Регистрируются до
         // STARTED — этого требуют launcher'ы Activity Result API.
         val documents = AndroidDocumentGateway(this)
+        // Файловый диалог живёт за стабильным фасадом: ViewModel переживает
+        // поворот, а launcher — нет.
+        ActivityDocumentGatewayProvider.attach(documents)
         val biometrics = AndroidBiometricAuthenticator(this)
         loadKoinModules(
             module {
-                single<DocumentGateway> { documents }
                 single<BiometricAuthenticator> { biometrics }
             },
         )

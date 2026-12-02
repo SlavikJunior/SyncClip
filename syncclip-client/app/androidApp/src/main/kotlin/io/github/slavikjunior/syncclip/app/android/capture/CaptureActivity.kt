@@ -6,7 +6,9 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
 import io.github.slavikjunior.syncclip.app.android.R
+import io.github.slavikjunior.syncclip.core.platform.FailureLog
 import io.github.slavikjunior.syncclip.feature.sync.api.ClipboardCaptureStarter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.koin.core.context.GlobalContext
 
@@ -26,7 +28,14 @@ class CaptureActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val starter = GlobalContext.get().get<ClipboardCaptureStarter>()
+        val starter = runCatching { GlobalContext.get().get<ClipboardCaptureStarter>() }
+            .getOrElse { error ->
+                // Composition root ещё не поднялся (например, процесс стартовал
+                // ради Activity): показываем понятный отказ вместо падения.
+                FailureLog.report("CaptureActivity.starter", error)
+                finish()
+                return
+            }
         val sharedText = sharedText(intent)
         val isClipboardCapture = intent?.action == ACTION_CAPTURE_CLIPBOARD
         if (sharedText == null && !isClipboardCapture) {
@@ -35,14 +44,34 @@ class CaptureActivity : ComponentActivity() {
         }
 
         lifecycleScope.launch {
-            val accepted = if (sharedText != null) {
-                starter.captureText(sharedText)
-            } else {
-                starter.captureCurrent()
+            // Экран прозрачный: любое необработанное исключение оставило бы
+            // пользователя в пустом окне поверх чужого приложения, поэтому
+            // сбой ловим, показываем отказ и всё равно закрываемся.
+            val outcome = try {
+                if (sharedText != null) {
+                    CaptureOutcome.of(starter.captureText(sharedText))
+                } else {
+                    CaptureOutcome.of(starter.captureCurrent())
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Throwable) {
+                FailureLog.report("CaptureActivity.capture", error)
+                CaptureOutcome.Failed
             }
-            val message = if (accepted) R.string.capture_done else R.string.capture_empty
-            Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show()
+            Toast.makeText(applicationContext, outcome.messageRes, Toast.LENGTH_SHORT).show()
             finish()
+        }
+    }
+
+    private enum class CaptureOutcome(val messageRes: Int) {
+        Accepted(R.string.capture_done),
+        Empty(R.string.capture_empty),
+        Failed(R.string.capture_failed),
+        ;
+
+        companion object {
+            fun of(accepted: Boolean): CaptureOutcome = if (accepted) Accepted else Empty
         }
     }
 

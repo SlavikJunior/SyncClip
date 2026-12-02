@@ -1,9 +1,11 @@
 package io.github.slavikjunior.syncclip.app.android
 
 import android.app.Application
+import io.github.slavikjunior.syncclip.app.android.documents.ActivityDocumentGatewayProvider
 import io.github.slavikjunior.syncclip.app.android.push.AndroidIncomingClipNotifier
 import io.github.slavikjunior.syncclip.app.android.push.SyncClipNotifications
 import io.github.slavikjunior.syncclip.app.common.di.appModules
+import io.github.slavikjunior.syncclip.core.platform.DocumentGateway
 import io.github.slavikjunior.syncclip.core.platform.IncomingClipNotifier
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.context.startKoin
@@ -36,6 +38,9 @@ class SyncClipApplication : Application() {
                     single<IncomingClipNotifier> {
                         AndroidIncomingClipNotifier(get(), get())
                     }
+                    // US-018/US-024: фасад файлового диалога. Конкретный gateway
+                    // подставляет MainActivity — он привязан к активности.
+                    single<DocumentGateway> { ActivityDocumentGatewayProvider }
                 },
             )
         }
