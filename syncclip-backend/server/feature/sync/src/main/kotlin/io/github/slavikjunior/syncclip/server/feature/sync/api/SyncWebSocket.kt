@@ -289,6 +289,11 @@ private suspend fun DefaultWebSocketServerSession.readLoop(
                         e.code.wsCode ?: WsErrorCode.INVALID_PACKET,
                         message.eventId,
                     )
+                } catch (e: Exception) {
+                    // ACK — не причина рвать живой сокет: клиент повторит
+                    // подтверждение, а соединение нужно для доставки.
+                    logger.error("ack failed eventId={}", message.eventId, e)
+                    sendError(WsErrorCode.INTERNAL_ERROR, message.eventId)
                 }
             }
 

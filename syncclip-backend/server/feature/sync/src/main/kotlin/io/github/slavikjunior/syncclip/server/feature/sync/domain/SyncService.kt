@@ -30,47 +30,61 @@ class SyncService(
     private val metrics: io.github.slavikjunior.syncclip.server.contracts.metrics.MetricsSink =
         io.github.slavikjunior.syncclip.server.contracts.metrics.NoopMetricsSink,
 ) {
-
-    suspend fun pending(context: AuthContext, deviceId: String, lastEventId: String?): PendingResponse {
+    suspend fun pending(
+        context: AuthContext,
+        deviceId: String,
+        lastEventId: String?,
+    ): PendingResponse {
         val normalized = Validators.uuid(deviceId, "deviceId")
         if (normalized != context.deviceId) throw ForbiddenException(ErrorCode.DEVICE_MISMATCH)
         val view = queue.pending(context.userId, normalized, lastEventId)
         return PendingResponse(
-            packets = view.packets.map { packet ->
-                SyncPacketDto(
-                    eventId = packet.eventId,
-                    originDeviceId = packet.originDeviceId,
-                    encryptedPayload = Base64.getEncoder().encodeToString(packet.encryptedPayload),
-                    payloadHash = packet.payloadHash,
-                    timestamp = packet.clientTimestamp,
-                )
-            },
+            packets =
+                view.packets.map { packet ->
+                    SyncPacketDto(
+                        eventId = packet.eventId,
+                        originDeviceId = packet.originDeviceId,
+                        encryptedPayload = Base64.getEncoder().encodeToString(packet.encryptedPayload),
+                        payloadHash = packet.payloadHash,
+                        timestamp = packet.clientTimestamp,
+                    )
+                },
             totalCount = view.totalCount,
         )
     }
 
     /** Очередь как страницы server→client сообщений (первый кадр после 101, §8.6). */
-    suspend fun pendingPage(userId: String, deviceId: String, afterSeq: Long?, limit: Int = PENDING_PAGE_SIZE): PendingPage {
+    suspend fun pendingPage(
+        userId: String,
+        deviceId: String,
+        afterSeq: Long?,
+        limit: Int = PENDING_PAGE_SIZE,
+    ): PendingPage {
         val packets = queue.pendingPage(userId, deviceId, afterSeq, limit)
         return PendingPage(
-            messages = packets.map { packet ->
-                ServerWsMessage.SyncEvent(
-                    eventId = packet.eventId,
-                    originDeviceId = packet.originDeviceId,
-                    encryptedPayload = Base64.getEncoder().encodeToString(packet.encryptedPayload),
-                    payloadHash = packet.payloadHash,
-                    timestamp = packet.clientTimestamp,
-                )
-            },
+            messages =
+                packets.map { packet ->
+                    ServerWsMessage.SyncEvent(
+                        eventId = packet.eventId,
+                        originDeviceId = packet.originDeviceId,
+                        encryptedPayload = Base64.getEncoder().encodeToString(packet.encryptedPayload),
+                        payloadHash = packet.payloadHash,
+                        timestamp = packet.clientTimestamp,
+                    )
+                },
             lastSeq = packets.lastOrNull()?.seq,
             hasMore = packets.size == limit,
         )
     }
 
-    suspend fun relay(context: AuthContext, event: ClientWsMessage.SyncEvent): RelayReport {
+    suspend fun relay(
+        context: AuthContext,
+        event: ClientWsMessage.SyncEvent,
+    ): RelayReport {
         val startedAt = System.nanoTime()
         // Анти-спуфинг (T-6): origin обязан совпадать с устройством сессии.
-        if (event.originDeviceId != context.deviceId) {
+        // UUID приходит от клиента и может отличаться регистром.
+        if (!event.originDeviceId.equals(context.deviceId, ignoreCase = true)) {
             throw ValidationException("originDeviceId", "spoofed")
         }
         // Невалидный eventId должен давать ERROR, а не закрывать WS (FUNC-04),
@@ -84,24 +98,26 @@ class SyncService(
         val targets = resolveTargets(context, requested)
         if (targets.isEmpty()) return RelayReport(0, 0, 0, 0, 0)
 
-        val packet = QueuedPacket(
-            userId = context.userId,
-            eventId = eventId,
-            originDeviceId = context.deviceId,
-            encryptedPayload = payload,
-            payloadHash = hash,
-            clientTimestamp = timestamp,
-        )
+        val packet =
+            QueuedPacket(
+                userId = context.userId,
+                eventId = eventId,
+                originDeviceId = context.deviceId,
+                encryptedPayload = payload,
+                payloadHash = hash,
+                clientTimestamp = timestamp,
+            )
         // persist-then-send: запись до попытки online-доставки (§9.1).
         val report = queue.enqueue(packet, targets)
 
-        val outbound = ServerWsMessage.SyncEvent(
-            eventId = eventId,
-            originDeviceId = context.deviceId,
-            encryptedPayload = Base64.getEncoder().encodeToString(payload),
-            payloadHash = hash,
-            timestamp = timestamp,
-        )
+        val outbound =
+            ServerWsMessage.SyncEvent(
+                eventId = eventId,
+                originDeviceId = context.deviceId,
+                encryptedPayload = Base64.getEncoder().encodeToString(payload),
+                payloadHash = hash,
+                timestamp = timestamp,
+            )
         var delivered = 0
         for (target in targets) {
             if (sessionGateway.deliver(context.userId, target, outbound)) delivered++
@@ -124,7 +140,10 @@ class SyncService(
         )
     }
 
-    suspend fun ack(context: AuthContext, ack: ClientWsMessage.Ack): Boolean {
+    suspend fun ack(
+        context: AuthContext,
+        ack: ClientWsMessage.Ack,
+    ): Boolean {
         if (ack.deviceId != context.deviceId) throw ValidationException("deviceId", "device_mismatch")
         return queue.ack(context.userId, context.deviceId, ack.eventId)
     }
@@ -133,7 +152,10 @@ class SyncService(
      * Пустой список target'ов = всем устройствам аккаунта кроме отправителя (CG-09).
      * Чужой/неизвестный target — INVALID_PACKET без раскрытия существования.
      */
-    private suspend fun resolveTargets(context: AuthContext, requested: List<String>): List<String> {
+    private suspend fun resolveTargets(
+        context: AuthContext,
+        requested: List<String>,
+    ): List<String> {
         if (requested.isEmpty()) {
             val ownDevices = tx(databaseFactory.database) { listDevicesByUser(context.userId) }
             return ownDevices.map { it.id }.filterNot { it == context.deviceId }
