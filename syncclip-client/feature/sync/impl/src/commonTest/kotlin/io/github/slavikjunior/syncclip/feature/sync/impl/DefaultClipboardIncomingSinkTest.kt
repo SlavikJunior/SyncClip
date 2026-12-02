@@ -33,6 +33,7 @@ internal class DefaultClipboardIncomingSinkTest {
         assertEquals(IncomingClipboardAction.SAVE_AND_INSERT, action)
         assertEquals(listOf("remote text"), writer.saved.map { it.text })
         assertEquals("device-b", writer.saved.single().sourceDeviceId)
+        assertEquals("event-1", writer.saved.single().eventId)
         assertEquals(listOf("remote text"), gateway.inserted)
     }
 

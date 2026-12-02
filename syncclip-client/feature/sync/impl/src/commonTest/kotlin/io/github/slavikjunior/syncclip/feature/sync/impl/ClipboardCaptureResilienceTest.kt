@@ -106,7 +106,12 @@ private class FlakyHistoryWriter(private var failures: Int) : ClipboardHistoryWr
 
     val saved: MutableList<String> = mutableListOf()
 
-    override suspend fun save(text: String, timestampMillis: Long, sourceDeviceId: String?) {
+    override suspend fun save(
+        text: String,
+        timestampMillis: Long,
+        sourceDeviceId: String?,
+        eventId: String?,
+    ) {
         if (failures > 0) {
             failures--
             error("database is locked")

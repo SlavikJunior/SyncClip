@@ -66,6 +66,7 @@ internal class DefaultClipboardIncomingSink(
                 text = packet.text,
                 timestampMillis = saneTimestamp(packet.copiedAtMillis, nowMillis),
                 sourceDeviceId = packet.originDeviceId,
+                eventId = packet.eventId,
             )
         }
         if (action == IncomingClipboardAction.SAVE_AND_INSERT) {

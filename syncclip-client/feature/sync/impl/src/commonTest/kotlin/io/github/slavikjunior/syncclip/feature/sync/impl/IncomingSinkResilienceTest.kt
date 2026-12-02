@@ -104,7 +104,12 @@ internal class IncomingSinkResilienceTest {
     @Test
     fun `history failure does not lose the packet`() = runTest {
         val failing = object : ClipboardHistoryWriter {
-            override suspend fun save(text: String, timestampMillis: Long, sourceDeviceId: String?) {
+            override suspend fun save(
+                text: String,
+                timestampMillis: Long,
+                sourceDeviceId: String?,
+                eventId: String?,
+            ) {
                 error("disk is full")
             }
         }

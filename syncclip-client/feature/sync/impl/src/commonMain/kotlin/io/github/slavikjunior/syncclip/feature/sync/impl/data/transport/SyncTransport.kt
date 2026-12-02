@@ -87,7 +87,10 @@ internal class SyncTransport(
      */
     private val targetedPackets = MutableSharedFlow<SyncPacket>(
         extraBufferCapacity = TARGETED_BUFFER_CAPACITY,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+        // SUSPEND, а не DROP_OLDEST: при переполнении `trySend` возвращает
+        // `false`, и вызывающий получает честный отказ вместо «Queued» с
+        // молча потерянным пакетом.
+        onBufferOverflow = BufferOverflow.SUSPEND,
     )
 
     /**
@@ -104,6 +107,14 @@ internal class SyncTransport(
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
 
+    /**
+     * Пакет, который не удалось записать в сокет. Хранится отдельно от
+     * [outboundQueue]: возврат «в хвост» очереди ломал порядок доставки, а
+     * канал ёмкостью 1 гарантирует, что после переподключения этот пакет
+     * уйдёт первым.
+     */
+    private val requeued = Channel<SyncPacket>(capacity = 1)
+
     override suspend fun send(text: String, targetDeviceIds: List<String>): TargetedSendResult {
         if (text.isBlank() || ClipboardLimits.utf8Size(text) > ClipboardLimits.MAX_TEXT_BYTES) {
             return TargetedSendResult.Empty
@@ -111,7 +122,9 @@ internal class SyncTransport(
         if (!settings.current().isOnline || status.value != SyncConnectionStatus.ONLINE) {
             return TargetedSendResult.Offline
         }
-        targetedPackets.emit(
+        // Буфер адресных отправок заполняется только при шторме нажатий:
+        // сообщаем об этом как «Offline», а не теряем пакет тихо.
+        val queued = targetedPackets.tryEmit(
             SyncPacket(
                 eventId = Uuid.random().toString(),
                 text = text,
@@ -120,7 +133,7 @@ internal class SyncTransport(
                 targetDeviceIds = targetDeviceIds,
             ),
         )
-        return TargetedSendResult.Queued
+        return if (queued) TargetedSendResult.Queued else TargetedSendResult.Offline
     }
 
     override suspend fun run() {
@@ -269,11 +282,13 @@ internal class SyncTransport(
         lastSendMillis: MutableStateFlow<Long>,
     ) {
         while (currentCoroutineContext().isActive) {
-            val packet = outboundQueue.receive()
+            // Неотправленный пакет идёт первым: порядок кадра в сокете не
+            // должен зависеть от переподключений.
+            val packet = requeued.tryReceive().getOrNull() ?: outboundQueue.receive()
             if (!settings.current().isOnline) {
                 // Пакет уже извлечён — возвращаем, чтобы он ушёл после
                 // возобновления, а не пропал вместе с закрытым сокетом.
-                outboundQueue.send(packet)
+                requeued.send(packet)
                 return
             }
             val message = ClientMessage.SyncEvent(
@@ -290,7 +305,7 @@ internal class SyncTransport(
                 // Сокет оборвался на середине записи: пакет обязан пережить
                 // переподключение. Повторная отправка безопасна — получатель
                 // и сервер дедуплицируют по eventId.
-                outboundQueue.trySend(packet)
+                requeued.trySend(packet)
                 throw failure
             }
             lastSendMillis.value = clock.nowMillis()
@@ -346,7 +361,10 @@ internal class SyncTransport(
                 is ServerMessage.SessionRevoked -> throw SessionRevokedException()
                 is ServerMessage.Pong -> Unit
                 is ServerMessage.Ack -> Unit
-                is ServerMessage.Error -> Unit
+                is ServerMessage.Error -> FailureLog.report(
+                    "SyncTransport.serverError",
+                    IllegalStateException("${message.code}: ${message.message}"),
+                )
             }
         }
     }

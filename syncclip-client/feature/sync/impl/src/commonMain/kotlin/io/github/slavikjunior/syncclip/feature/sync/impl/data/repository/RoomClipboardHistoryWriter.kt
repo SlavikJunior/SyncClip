@@ -30,11 +30,19 @@ internal class RoomClipboardHistoryWriter(
     private val newId: () -> String = { Uuid.random().toString() },
 ) : ClipboardHistoryWriter {
 
-    override suspend fun save(text: String, timestampMillis: Long, sourceDeviceId: String?) {
+    override suspend fun save(
+        text: String,
+        timestampMillis: Long,
+        sourceDeviceId: String?,
+        eventId: String?,
+    ) {
         val nowMillis = clock.nowMillis()
         dao.upsert(
             ClipboardEventEntity(
-                id = newId(),
+                // Входящий пакет идемпотентен по `eventId`: сервер повторяет
+                // доставку после потерянного ACK, а реестр дедупликации живёт
+                // только в памяти и пуст после перезапуска.
+                id = eventId ?: newId(),
                 text = text,
                 timestampMillis = timestampMillis,
                 sourceDeviceId = sourceDeviceId,
@@ -60,27 +68,36 @@ internal class RoomClipboardHistoryWriter(
         // Просроченные чувствительные записи удаляются первыми: это обещание
         // пользователю, а не оптимизация.
         val expiredSensitive = dao.expiredSensitiveIds(nowMillis)
-        if (expiredSensitive.isNotEmpty()) dao.deleteByIds(expiredSensitive)
+        if (expiredSensitive.isNotEmpty()) dao.deleteWithAssignments(expiredSensitive)
 
         val limits = settings.current()
         val ttlMillis = limits.ttlHours * 60L * 60L * 1000L
 
         val expired = dao.expiredUnpinnedIds(nowMillis - ttlMillis)
-        if (expired.isNotEmpty()) dao.deleteByIds(expired)
+        if (expired.isNotEmpty()) dao.deleteWithAssignments(expired)
 
         val excess = dao.count("") - limits.maxEntries
-        if (excess > 0) dao.deleteByIds(dao.oldestUnpinnedIds(excess))
+        if (excess > 0) dao.deleteWithAssignments(dao.oldestUnpinnedIds(excess))
 
-        var overflow = dao.totalBytes() - limits.maxBytes
-        while (overflow > 0) {
-            // Удаляем по одной записи: партия может снести лишнее, если
-            // превышение измеряется единицами байт.
-            val candidates = dao.oldestUnpinnedIds(1)
-            // Закреплённые записи не вытесняются, поэтому превышение может
-            // остаться: лучше остановиться, чем удалять то, что просили сохранить.
-            if (candidates.isEmpty()) return
-            dao.deleteByIds(candidates)
-            overflow = dao.totalBytes() - limits.maxBytes
+        val overflow = dao.totalBytes() - limits.maxBytes
+        if (overflow > 0) {
+            // Размеры берём одним запросом и удаляем ровно до покрытия
+            // превышения: пересчёт `SUM` после каждой записи был O(n²) на
+            // полной истории. Закреплённые не вытесняются, поэтому остаток
+            // превышения дотянет следующая запись.
+            var remaining = overflow
+            val victims = mutableListOf<String>()
+            for (row in dao.oldestUnpinnedSizes(EVICTION_SCAN_LIMIT)) {
+                if (remaining <= 0) break
+                victims += row.id
+                remaining -= row.bytes
+            }
+            if (victims.isNotEmpty()) dao.deleteWithAssignments(victims)
         }
+    }
+
+    private companion object {
+        /** Сколько старейших записей просматривать за одну очистку. */
+        const val EVICTION_SCAN_LIMIT = 200
     }
 }
