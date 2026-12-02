@@ -16,7 +16,8 @@ CLIENT_DIR  := syncclip-client
 BACKEND_DIR := syncclip-backend
 GRADLE_CLIENT := ./$(CLIENT_DIR)/gradlew -p $(CLIENT_DIR)
 
-.PHONY: check check-client check-backend check-graph check-arch check-visual record-visual ide-reset
+.PHONY: check check-client check-backend check-graph check-arch check-visual record-visual ide-reset \
+	logs-capture logs-dump logs-pull logs-desktop logs-all logs-status
 
 check: check-client check-backend
 
@@ -49,6 +50,26 @@ record-visual:
 		:feature:settings:impl:recordRoborazziJvm \
 		:feature:auth:impl:recordRoborazziJvm \
 		:app:common:recordRoborazziJvm
+
+# Сбор рантайм-журналов клиента: `make logs-capture DURATION=120`, затем
+# `make logs-pull`/`make logs-all`. Файлы — в swarm-report/logs/ (не в git).
+logs-capture:
+	./scripts/runtime-logs.sh capture $(DURATION)
+
+logs-dump:
+	./scripts/runtime-logs.sh dump
+
+logs-pull:
+	./scripts/runtime-logs.sh pull
+
+logs-desktop:
+	./scripts/runtime-logs.sh desktop
+
+logs-all:
+	./scripts/runtime-logs.sh all
+
+logs-status:
+	./scripts/runtime-logs.sh status
 
 # Полный сброс локального состояния IDE после изменения структуры репозитория.
 # Запускать при ЗАКРЫТЫХ Android Studio и IntelliJ IDEA, затем открыть корень
