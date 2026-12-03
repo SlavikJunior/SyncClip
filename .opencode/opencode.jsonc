@@ -1,5 +1,47 @@
 {
     "$schema": "https://opencode.ai/config.json",
+    // Коридоры HARNESS: секреты недоступны, критичные файлы и опасные
+    // действия требуют человека. Последнее совпавшее правило побеждает.
+    "permissions": [
+        { "action": "read", "resource": "**/secrets/**", "effect": "deny" },
+        { "action": "read", "resource": "**/.env*", "effect": "deny" },
+        { "action": "read", "resource": "**/auth.json", "effect": "deny" },
+        { "action": "read", "resource": "**/*.jks", "effect": "deny" },
+        { "action": "read", "resource": "**/*.keystore", "effect": "deny" },
+        { "action": "edit", "resource": "**/secrets/**", "effect": "deny" },
+        { "action": "edit", "resource": "**/.env*", "effect": "deny" },
+        { "action": "edit", "resource": "**/auth.json", "effect": "deny" },
+        { "action": "edit", "resource": "**/*.jks", "effect": "deny" },
+        { "action": "edit", "resource": "**/*.keystore", "effect": "deny" },
+        { "action": "edit", "resource": "docs/**", "effect": "ask" },
+        { "action": "edit", "resource": "AGENTS.md", "effect": "ask" },
+        { "action": "edit", "resource": ".opencode/**", "effect": "ask" },
+        { "action": "shell", "resource": "git push*", "effect": "ask" },
+        { "action": "shell", "resource": "git reset --hard*", "effect": "ask" },
+        { "action": "shell", "resource": "git clean*", "effect": "ask" },
+        { "action": "shell", "resource": "docker rm*", "effect": "ask" },
+        { "action": "shell", "resource": "docker rmi*", "effect": "ask" },
+        { "action": "shell", "resource": "kubectl delete*", "effect": "ask" },
+        { "action": "shell", "resource": "terraform apply*", "effect": "ask" },
+        // Project skill filter: hide global skills that do not apply to SyncClip.
+        // Remove a rule to make that skill visible again.
+        { "action": "skill", "resource": "agp-9-upgrade", "effect": "deny" },
+        { "action": "skill", "resource": "appfunctions", "effect": "deny" },
+        { "action": "skill", "resource": "camerax", "effect": "deny" },
+        { "action": "skill", "resource": "display-glasses-with-jetpack-compose-glimmer", "effect": "deny" },
+        { "action": "skill", "resource": "engage-sdk-integration", "effect": "deny" },
+        { "action": "skill", "resource": "migrate-xml-views-to-jetpack-compose", "effect": "deny" },
+        { "action": "skill", "resource": "opentui", "effect": "deny" },
+        { "action": "skill", "resource": "perfetto-sql", "effect": "deny" },
+        { "action": "skill", "resource": "perfetto-trace-analysis", "effect": "deny" },
+        { "action": "skill", "resource": "play-billing-library-version-upgrade", "effect": "deny" },
+        { "action": "skill", "resource": "play-policy-insights", "effect": "deny" },
+        { "action": "skill", "resource": "r8-analyzer", "effect": "deny" },
+        { "action": "skill", "resource": "reverse-engineer-anything", "effect": "deny" },
+        { "action": "skill", "resource": "styles", "effect": "deny" },
+        { "action": "skill", "resource": "verified-email", "effect": "deny" },
+        { "action": "skill", "resource": "wear-compose-m3", "effect": "deny" }
+    ],
     "mcp": {
         "servers": {
             "figma": {
