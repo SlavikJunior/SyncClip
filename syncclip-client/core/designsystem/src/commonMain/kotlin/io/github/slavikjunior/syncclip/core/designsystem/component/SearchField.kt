@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -103,10 +104,12 @@ public fun SearchField(
                 }
                 if (value.isNotEmpty() && onClear != null) {
                     Box(
+                        // Высота поля 48dp, поэтому тач-таргет 48dp не меняет
+                        // высоту строки; визуальный крестик остаётся 16dp.
                         modifier = Modifier
-                            .size(24.dp)
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                             .clip(CircleShape)
-                            .clickable(onClick = onClear),
+                            .clickable(role = Role.Button, onClick = onClear),
                         contentAlignment = Alignment.Center,
                     ) {
                         SyncClipIcon(
