@@ -11,6 +11,7 @@ import io.ktor.client.plugins.logging.Logger
 import io.ktor.client.plugins.logging.Logging
 import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.plugins.plugin
+import io.ktor.client.plugins.sse.SSE
 import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.plugins.websocket.webSocketSession
@@ -145,6 +146,7 @@ public class SyncClipHttpClient(
             // без него переподключение в `SyncTransport` не запускается.
             pingIntervalMillis = WS_PING_INTERVAL_MILLIS
         }
+        install(SSE)
         install(Logging) {
             // Только метод/URL/статус: тела запросов не логируются (SEC-06).
             logger = object : Logger {
