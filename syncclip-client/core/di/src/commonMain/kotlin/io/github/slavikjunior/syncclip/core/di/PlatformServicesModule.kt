@@ -7,6 +7,8 @@ import io.github.slavikjunior.syncclip.core.platform.BiometricAuthenticator
 import io.github.slavikjunior.syncclip.core.platform.DocumentGateway
 import io.github.slavikjunior.syncclip.core.platform.IncomingClipNotifier
 import io.github.slavikjunior.syncclip.core.platform.NoopIncomingClipNotifier
+import io.github.slavikjunior.syncclip.core.platform.NoopSecurityNotifier
+import io.github.slavikjunior.syncclip.core.platform.SecurityNotifier
 import io.github.slavikjunior.syncclip.core.platform.UnsupportedBiometricAuthenticator
 import io.github.slavikjunior.syncclip.core.platform.UnsupportedDocumentGateway
 import io.github.slavikjunior.syncclip.shared.model.DeviceDirectory
@@ -24,6 +26,7 @@ public fun platformServicesModule(): Module = module {
     single<DocumentGateway> { UnsupportedDocumentGateway }
     single<BiometricAuthenticator> { UnsupportedBiometricAuthenticator }
     single<IncomingClipNotifier> { NoopIncomingClipNotifier }
+    single<SecurityNotifier> { NoopSecurityNotifier }
     single<HistoryArchiveStore> {
         createHistoryArchiveStore(
             dao = get<ClipboardEventDao>(),

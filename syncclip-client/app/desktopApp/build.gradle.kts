@@ -35,10 +35,12 @@ dependencies {
     implementation(project(":app:common"))
     implementation(project(":core:datastore"))
     implementation(project(":core:platform"))
+    implementation(project(":shared:network"))
     implementation(compose.desktop.currentOs)
     implementation(libs.koin.core)
     implementation(libs.kotlinx.coroutines.swing)
     implementation(libs.jnativehook)
     testImplementation(libs.kotlin.test)
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
 }

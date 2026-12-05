@@ -32,7 +32,10 @@ import io.github.slavikjunior.syncclip.core.platform.AppLog
 import io.github.slavikjunior.syncclip.core.platform.DocumentGateway
 import io.github.slavikjunior.syncclip.core.platform.JvmLogSink
 import io.github.slavikjunior.syncclip.core.platform.LogLevel
+import io.github.slavikjunior.syncclip.core.platform.SecurityNotifier
 import io.github.slavikjunior.syncclip.core.platform.ignoreFailure
+import io.github.slavikjunior.syncclip.shared.network.NotificationStream
+import io.github.slavikjunior.syncclip.shared.network.NotificationStreamClient
 import org.koin.core.context.loadKoinModules
 import org.koin.core.context.startKoin
 import org.koin.dsl.module
@@ -61,6 +64,17 @@ fun main() {
     loadKoinModules(
         module {
             single<DocumentGateway> { DesktopDocumentGateway() }
+            single<SecurityNotifier> { DesktopSecurityNotifier() }
+            single { NotificationStreamClient(http = get()) }
+            single<NotificationStream> { get<NotificationStreamClient>() }
+            single {
+                DesktopNotificationService(
+                    sessionStore = get(),
+                    settings = get(),
+                    stream = get(),
+                    notifier = get(),
+                )
+            }
         },
     )
 
@@ -70,6 +84,7 @@ fun main() {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     AppLog.i("Desktop", "runtime start from main")
     runtime.start(appScope)
+    koin.get<DesktopNotificationService>().start(appScope)
 
     val windowVisible = mutableStateOf(true)
     val openHistory: () -> Unit = {
