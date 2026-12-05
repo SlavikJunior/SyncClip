@@ -17,9 +17,10 @@ import org.slf4j.LoggerFactory
  * (§11.3). Ошибки логируются, но не пробрасываются; невалидные токены удаляются.
  */
 class PushNotifier(
-    private val databaseFactory: DatabaseFactory,
+    private val tokenStore: FcmTokenStore,
     private val sender: PushSender,
     private val scope: CoroutineScope,
+    private val hub: NotificationHub,
     private val metrics: io.github.slavikjunior.syncclip.server.contracts.metrics.MetricsSink =
         io.github.slavikjunior.syncclip.server.contracts.metrics.NoopMetricsSink,
 ) {
@@ -46,22 +47,31 @@ class PushNotifier(
         message: PushMessage,
         exceptDeviceId: String? = null,
     ): PushResult {
-        val tokens =
-            tx(databaseFactory.database) {
-                listFcmTokensForUser(userId, exceptDeviceId)
-            }
+        // SSE-подписчики получают событие до работы с FCM: Desktop без токенов
+        // не должен терять security-уведомления (S2).
+        publishToHub(userId, message)
+        val tokens = tokenStore.tokensFor(userId, exceptDeviceId)
         if (tokens.isEmpty()) return PushResult(delivered = 0)
         val result = sendWithRetry(tokens, message)
         metrics.addCounter("syncclip_push_delivered_total", result.delivered.toLong())
         metrics.addCounter("syncclip_push_invalid_tokens_total", result.invalidTokens.size.toLong())
         if (result.retryable) metrics.increment("syncclip_push_retryable_total")
         if (result.invalidTokens.isNotEmpty()) {
-            tx(databaseFactory.database) {
-                result.invalidTokens.forEach { deleteFcmTokenByToken(it) }
-            }
+            tokenStore.delete(result.invalidTokens)
             logger.info("push tokens removed: {}", result.invalidTokens.size)
         }
         return result
+    }
+
+    /**
+     * Отдельный шаг публикации в SSE-hub: не зависит от FCM-токенов и
+     * тестируется без БД (S2/S4).
+     */
+    internal fun publishToHub(
+        userId: String,
+        message: PushMessage,
+    ) {
+        hub.publish(userId, message)
     }
 
     /**
@@ -101,5 +111,37 @@ class PushNotifier(
         const val MAX_SEND_ATTEMPTS = 3
 
         const val RETRY_BACKOFF_MILLIS = 500L
+    }
+}
+
+/**
+ * Доступ к FCM-токенам пользователя. Отдельная абстракция позволяет доказать
+ * публикацию в SSE-hub при пустом списке токенов без PostgreSQL (S4).
+ */
+interface FcmTokenStore {
+    suspend fun tokensFor(
+        userId: String,
+        exceptDeviceId: String?,
+    ): List<String>
+
+    suspend fun delete(tokens: List<String>)
+}
+
+/** Продакшн-реализация поверх `core:database` (единственная точка SQL в push). */
+class DatabaseFcmTokenStore(
+    private val databaseFactory: DatabaseFactory,
+) : FcmTokenStore {
+    override suspend fun tokensFor(
+        userId: String,
+        exceptDeviceId: String?,
+    ): List<String> =
+        tx(databaseFactory.database) {
+            listFcmTokensForUser(userId, exceptDeviceId)
+        }
+
+    override suspend fun delete(tokens: List<String>) {
+        tx(databaseFactory.database) {
+            tokens.forEach { deleteFcmTokenByToken(it) }
+        }
     }
 }

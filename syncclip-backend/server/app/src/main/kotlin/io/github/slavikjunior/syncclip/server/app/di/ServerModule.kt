@@ -6,11 +6,13 @@ import io.github.slavikjunior.syncclip.server.app.metrics.MetricsRegistry
 import io.github.slavikjunior.syncclip.server.app.plugins.ServerJson
 import io.github.slavikjunior.syncclip.server.contracts.metrics.MetricsSink
 import io.github.slavikjunior.syncclip.server.contracts.port.UserSessionGateway
+import io.github.slavikjunior.syncclip.server.core.auth.DeviceAuthenticator
 import io.github.slavikjunior.syncclip.server.core.config.AppConfig
 import io.github.slavikjunior.syncclip.server.core.database.DatabaseFactory
-import io.github.slavikjunior.syncclip.server.core.auth.DeviceAuthenticator
+import io.github.slavikjunior.syncclip.server.core.push.DatabaseFcmTokenStore
 import io.github.slavikjunior.syncclip.server.core.push.FcmPushSender
 import io.github.slavikjunior.syncclip.server.core.push.NoopPushSender
+import io.github.slavikjunior.syncclip.server.core.push.NotificationHub
 import io.github.slavikjunior.syncclip.server.core.push.PushNotifier
 import io.github.slavikjunior.syncclip.server.core.push.PushSender
 import io.github.slavikjunior.syncclip.server.core.security.ApiRateLimiter
@@ -49,8 +51,10 @@ import java.time.Duration
  * Все зависимости именованы: позиционный `get()` ломается при изменении
  * порядка параметров (ARCH-03).
  */
-fun serverModule(config: AppConfig, databaseFactory: DatabaseFactory) = module {
-
+fun serverModule(
+    config: AppConfig,
+    databaseFactory: DatabaseFactory,
+) = module {
     single { config }
     single { databaseFactory }
     single<Json> { ServerJson }
@@ -87,9 +91,10 @@ fun serverModule(config: AppConfig, databaseFactory: DatabaseFactory) = module {
     single<PushSender> {
         if (config.push.provider == "fcm") {
             FcmPushSender(
-                credentialsPath = requireNotNull(config.push.credentialsPath) {
-                    "FCM_CREDENTIALS_PATH is required when PUSH_PROVIDER=fcm"
-                },
+                credentialsPath =
+                    requireNotNull(config.push.credentialsPath) {
+                        "FCM_CREDENTIALS_PATH is required when PUSH_PROVIDER=fcm"
+                    },
                 projectIdOverride = config.push.projectId,
             )
         } else {
@@ -97,7 +102,16 @@ fun serverModule(config: AppConfig, databaseFactory: DatabaseFactory) = module {
         }
     }
     single { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
-    single { PushNotifier(databaseFactory = get(), sender = get(), scope = get(), metrics = get()) }
+    single { NotificationHub() }
+    single {
+        PushNotifier(
+            tokenStore = DatabaseFcmTokenStore(get()),
+            sender = get(),
+            scope = get(),
+            hub = get(),
+            metrics = get(),
+        )
+    }
 
     single {
         SessionRegistry(
