@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -21,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -84,12 +86,14 @@ public fun ClipboardCard(
                     onDoubleClick == null -> Modifier.clickable(
                         interactionSource = interaction,
                         indication = androidx.compose.foundation.LocalIndication.current,
+                        role = Role.Button,
                         onClick = onClick,
                     )
 
                     else -> Modifier.combinedClickable(
                         interactionSource = interaction,
                         indication = androidx.compose.foundation.LocalIndication.current,
+                        role = Role.Button,
                         onClick = onClick,
                         onDoubleClick = onDoubleClick,
                     )
@@ -290,12 +294,20 @@ private fun CardAction(
     contentDescription: String?,
     onClick: (() -> Unit)?,
 ) {
+    // Кликабельная иконка должна иметь тач-таргет 48dp; статичная — 28dp.
+    // Визуальный размер иконки не меняется, растёт только область нажатия.
     val modifier = Modifier
-        .size(28.dp)
+        .then(
+            if (onClick != null) {
+                Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            } else {
+                Modifier.size(28.dp)
+            },
+        )
         .clip(CircleShape)
         .then(
             if (onClick != null) {
-                Modifier.clickable(onClick = onClick)
+                Modifier.clickable(role = Role.Button, onClick = onClick)
             } else {
                 Modifier
             },

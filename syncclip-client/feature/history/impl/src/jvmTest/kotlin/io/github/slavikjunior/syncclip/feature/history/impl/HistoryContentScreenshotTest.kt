@@ -1,8 +1,11 @@
 package io.github.slavikjunior.syncclip.feature.history.impl
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runDesktopComposeUiTest
+import androidx.compose.ui.test.swipeUp
 import io.github.slavikjunior.syncclip.core.designsystem.theme.SyncClipTheme
 import io.github.slavikjunior.syncclip.core.designsystem.theme.ThemeMode
 import io.github.slavikjunior.syncclip.core.designsystem.theme.ThemeState
@@ -18,6 +21,7 @@ import io.github.takahirom.roborazzi.captureRoboImage
 import org.junit.BeforeClass
 import org.junit.Test
 import java.util.Locale
+import kotlin.test.assertTrue
 
 /**
  * Baseline History на целевых форм-факторах (адаптивный шаг 1):
@@ -165,6 +169,32 @@ class HistoryContentScreenshotTest {
                 }
             }
             onRoot().captureRoboImage("history-detail-pane-light.png")
+        }
+    }
+
+    /** Шаг 5 adaptive: app bar уезжает вверх при скролле контента вниз. */
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun detailAppBarHidesOnScroll() {
+        val longEntry = firstEntry().copy(text = List(200) { "строка $it" }.joinToString("\n"))
+        runDesktopComposeUiTest(width = 390, height = 844) {
+            setContent {
+                SyncClipTheme(theme = ThemeState(mode = ThemeMode.LIGHT)) {
+                    HistoryDetailContent(
+                        state = HistoryDetailUiState(entry = longEntry),
+                        onIntent = {},
+                        nowMillis = now,
+                        showBackArrow = true,
+                    )
+                }
+            }
+            val title = onNodeWithText("Подробности записи")
+            val topBefore = title.fetchSemanticsNode().boundsInRoot.top
+            onRoot().performTouchInput {
+                swipeUp(startY = bottom - 100f, endY = top + 100f)
+            }
+            val topAfter = title.fetchSemanticsNode().boundsInRoot.top
+            assertTrue(topAfter < topBefore, "app bar должен уехать вверх: $topBefore -> $topAfter")
         }
     }
 
