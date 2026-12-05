@@ -6,9 +6,10 @@ import io.github.slavikjunior.syncclip.server.app.logging.clientLogRoutes
 import io.github.slavikjunior.syncclip.server.app.metrics.MetricsRegistry
 import io.github.slavikjunior.syncclip.server.app.metrics.metricsRoutes
 import io.github.slavikjunior.syncclip.server.contracts.metrics.MetricsSink
+import io.github.slavikjunior.syncclip.server.core.auth.DeviceAuthenticator
 import io.github.slavikjunior.syncclip.server.core.config.AppConfig
 import io.github.slavikjunior.syncclip.server.core.database.DatabaseFactory
-import io.github.slavikjunior.syncclip.server.core.auth.DeviceAuthenticator
+import io.github.slavikjunior.syncclip.server.core.push.NotificationHub
 import io.github.slavikjunior.syncclip.server.core.security.ApiRateLimiter
 import io.github.slavikjunior.syncclip.server.core.security.TrustedProxyResolver
 import io.github.slavikjunior.syncclip.server.feature.auth.api.authRoutes
@@ -23,12 +24,12 @@ import io.github.slavikjunior.syncclip.server.feature.notifications.domain.FcmRe
 import io.github.slavikjunior.syncclip.server.feature.notifications.domain.UnreadFeedService
 import io.github.slavikjunior.syncclip.server.feature.sync.api.syncRoutes
 import io.github.slavikjunior.syncclip.server.feature.sync.api.syncWebSocket
+import io.github.slavikjunior.syncclip.server.feature.sync.domain.OfflineQueueService
 import io.github.slavikjunior.syncclip.server.feature.sync.domain.SessionRegistry
 import io.github.slavikjunior.syncclip.server.feature.sync.domain.SyncService
-import io.github.slavikjunior.syncclip.server.feature.sync.domain.OfflineQueueService
+import io.ktor.http.HttpHeaders
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationCall
-import io.ktor.http.HttpHeaders
 import io.ktor.server.routing.routing
 import kotlinx.serialization.json.Json
 import org.koin.ktor.ext.get
@@ -63,6 +64,7 @@ fun Application.configureRouting() {
     val metricsSink: MetricsSink = get()
     val fcmRegistrationService = get<FcmRegistrationService>()
     val unreadFeedService = get<UnreadFeedService>()
+    val notificationHub = get<NotificationHub>()
     val messageCatalog = get<MessageCatalog>()
 
     routing {
@@ -121,6 +123,8 @@ fun Application.configureRouting() {
             unreadFeedService = unreadFeedService,
             deviceAuthenticator = deviceAuthenticator,
             rateLimiter = rateLimiter,
+            notificationHub = notificationHub,
+            json = json,
         )
         clientLogRoutes(
             deviceAuthenticator = deviceAuthenticator,

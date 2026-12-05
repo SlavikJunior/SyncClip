@@ -5,6 +5,7 @@ import io.github.slavikjunior.syncclip.server.app.jobs.MaintenanceScheduler
 import io.github.slavikjunior.syncclip.server.app.plugins.configureAuthentication
 import io.github.slavikjunior.syncclip.server.app.plugins.configureHttpPlugins
 import io.github.slavikjunior.syncclip.server.app.plugins.configureSerialization
+import io.github.slavikjunior.syncclip.server.app.plugins.configureSse
 import io.github.slavikjunior.syncclip.server.app.plugins.configureStatusPages
 import io.github.slavikjunior.syncclip.server.app.plugins.configureWebSockets
 import io.github.slavikjunior.syncclip.server.app.wiring.configureRouting
@@ -28,7 +29,10 @@ import org.koin.ktor.plugin.Koin
  * Зависимости, нужные при остановке, резолвятся заранее: на `ApplicationStopping`
  * Koin-скоуп уже закрывается, и `get()` внутри колбэка бросил бы ClosedScopeException.
  */
-fun Application.module(config: AppConfig, databaseFactory: DatabaseFactory) {
+fun Application.module(
+    config: AppConfig,
+    databaseFactory: DatabaseFactory,
+) {
     install(Koin) {
         modules(serverModule(config, databaseFactory))
     }
@@ -38,6 +42,7 @@ fun Application.module(config: AppConfig, databaseFactory: DatabaseFactory) {
     configureWebSockets(config)
     configureAuthentication(config, get<JwtVerifier>(), get())
     configureStatusPages(get())
+    configureSse()
     configureRouting()
 
     val scheduler = get<MaintenanceScheduler>()

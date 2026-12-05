@@ -25,6 +25,7 @@ object ApiPaths {
 
     const val FCM_REGISTER = "$V1/fcm/register"
     const val NOTIFICATIONS_UNREAD = "$V1/notifications/unread"
+    const val NOTIFICATIONS_STREAM = "$V1/notifications/stream"
 
     /** Диагностический канал клиента: батч структурированных AppLog-строк. */
     const val CLIENT_LOGS = "$V1/client-logs"

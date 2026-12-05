@@ -43,6 +43,7 @@ class ApiContractTest {
             "/auth/guest/exchange",
             "/auth/canary/attempt",
             "/notifications/unread",
+            "/notifications/stream",
             "/sync",
             "/health/live",
             "/health/ready",
@@ -67,6 +68,7 @@ class ApiContractTest {
                 ApiPaths.DEVICE_BY_ID,
                 ApiPaths.FCM_REGISTER,
                 ApiPaths.NOTIFICATIONS_UNREAD,
+                ApiPaths.NOTIFICATIONS_STREAM,
                 ApiPaths.HEALTH_LIVE,
                 ApiPaths.HEALTH_READY,
             ).map { it.removePrefix(ApiPaths.V1) }
