@@ -4,6 +4,7 @@ import io.github.slavikjunior.syncclip.feature.auth.impl.domain.model.AuthFailur
 import org.jetbrains.compose.resources.StringResource
 import syncclip.feature.auth.impl.generated.resources.Res
 import syncclip.feature.auth.impl.generated.resources.auth_error_email_already_in_use
+import syncclip.feature.auth.impl.generated.resources.auth_error_cancelled
 import syncclip.feature.auth.impl.generated.resources.auth_error_email_not_verified
 import syncclip.feature.auth.impl.generated.resources.auth_error_invalid_credentials
 import syncclip.feature.auth.impl.generated.resources.auth_error_invalid_email
@@ -23,5 +24,6 @@ internal fun AuthFailureReason.messageRes(): StringResource = when (this) {
     AuthFailureReason.EMAIL_NOT_VERIFIED -> Res.string.auth_error_email_not_verified
     AuthFailureReason.NETWORK -> Res.string.auth_error_network
     AuthFailureReason.NOT_SUPPORTED -> Res.string.auth_error_not_supported
+    AuthFailureReason.CANCELLED -> Res.string.auth_error_cancelled
     AuthFailureReason.UNKNOWN -> Res.string.auth_error_unknown
 }

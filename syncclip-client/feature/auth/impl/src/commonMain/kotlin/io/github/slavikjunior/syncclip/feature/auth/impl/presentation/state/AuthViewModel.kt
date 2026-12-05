@@ -6,6 +6,7 @@ import io.github.slavikjunior.syncclip.core.platform.AppLog
 import io.github.slavikjunior.syncclip.feature.auth.impl.domain.model.AuthFailureReason
 import io.github.slavikjunior.syncclip.feature.auth.impl.domain.model.AuthResult
 import io.github.slavikjunior.syncclip.feature.auth.impl.domain.repository.AuthRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,7 +28,12 @@ internal class AuthViewModel(
     private val repository: AuthRepository,
 ) : ViewModel() {
 
-    private val currentState = MutableStateFlow(AuthUiState())
+    private val currentState = MutableStateFlow(
+        AuthUiState(
+            isGoogleSignInAvailable = repository.supportsGoogleSignIn,
+            isGithubSignInAvailable = repository.supportsGithubSignIn,
+        ),
+    )
 
     val state: StateFlow<AuthUiState> = currentState.asStateFlow()
 
@@ -48,6 +54,8 @@ internal class AuthViewModel(
                 "failure" to snapshot.failure,
                 "guestCode" to AppLog.length(snapshot.guestCode),
                 "joiningGuest" to snapshot.isJoiningGuest,
+                "google" to snapshot.isSigningInWithGoogle,
+                "github" to snapshot.isSigningInWithGithub,
             )
         }.launchIn(viewModelScope)
     }
@@ -77,6 +85,77 @@ internal class AuthViewModel(
             }
 
             AuthIntent.JoinAsGuest -> joinAsGuest()
+
+            AuthIntent.GoogleSignIn -> signInWithSocial(SocialProvider.GOOGLE)
+
+            AuthIntent.GithubSignIn -> signInWithSocial(SocialProvider.GITHUB)
+        }
+    }
+
+    private fun signInWithSocial(provider: SocialProvider) {
+        val snapshot = currentState.value
+        val available = when (provider) {
+            SocialProvider.GOOGLE -> snapshot.canSignInWithGoogle
+            SocialProvider.GITHUB -> snapshot.canSignInWithGithub
+        }
+        if (!available) {
+            AppLog.d(SECTION, "${provider.logName} ignored: unavailable or busy")
+            return
+        }
+        AppLog.i(SECTION, "${provider.logName} start")
+        currentState.update {
+            if (provider == SocialProvider.GOOGLE) {
+                it.copy(isSigningInWithGoogle = true, isSigningInWithGithub = false, failure = null)
+            } else {
+                it.copy(isSigningInWithGoogle = false, isSigningInWithGithub = true, failure = null)
+            }
+        }
+        viewModelScope.launch {
+            val result = try {
+                when (provider) {
+                    SocialProvider.GOOGLE -> repository.signInWithGoogle()
+                    SocialProvider.GITHUB -> repository.signInWithGithub()
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                AppLog.w(
+                    SECTION,
+                    "${provider.logName} crashed",
+                    "type" to error::class.simpleName,
+                    "message" to error.message,
+                )
+                AuthResult.Failure(AuthFailureReason.UNKNOWN)
+            }
+            when (result) {
+                AuthResult.Success -> {
+                    AppLog.i(SECTION, "${provider.logName} success")
+                    currentState.update {
+                        it.copy(isSigningInWithGoogle = false, isSigningInWithGithub = false)
+                    }
+                    effects.send(AuthEffect.Authenticated)
+                }
+
+                is AuthResult.Failure -> {
+                    // Отмена системного диалога — не ошибка формы.
+                    if (result.reason == AuthFailureReason.CANCELLED) {
+                        AppLog.d(SECTION, "${provider.logName} cancelled")
+                        currentState.update {
+                            it.copy(isSigningInWithGoogle = false, isSigningInWithGithub = false)
+                        }
+                    } else {
+                        AppLog.w(SECTION, "${provider.logName} failed", "reason" to result.reason)
+                        currentState.update {
+                            it.copy(
+                                isSigningInWithGoogle = false,
+                                isSigningInWithGithub = false,
+                                failure = result.reason,
+                            )
+                        }
+                        effects.send(AuthEffect.ShowMessage(result.reason))
+                    }
+                }
+            }
         }
     }
 
@@ -158,6 +237,11 @@ internal class AuthViewModel(
                 }
             }
         }
+    }
+
+    private enum class SocialProvider(val logName: String) {
+        GOOGLE("google"),
+        GITHUB("github"),
     }
 
     private companion object {
