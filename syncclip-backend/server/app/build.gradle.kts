@@ -19,6 +19,7 @@ dependencies {
     implementation(project(":server:feature:notifications"))
 
     implementation(libs.bundles.ktor.server)
+    implementation(libs.ktor.server.sse)
     implementation(libs.koin.ktor)
     implementation(libs.koin.core)
     implementation(libs.logback.classic)
