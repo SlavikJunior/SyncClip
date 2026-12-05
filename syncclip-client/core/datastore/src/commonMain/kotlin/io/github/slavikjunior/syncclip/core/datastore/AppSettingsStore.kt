@@ -1,5 +1,6 @@
 package io.github.slavikjunior.syncclip.core.datastore
 
+import io.github.slavikjunior.syncclip.core.platform.LogLevel
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -36,4 +37,10 @@ public interface AppSettingsStore {
 
     /** US-028: 0 / 15 / 30 / 60 минут; иное значение отвергается. */
     public suspend fun setSessionTimeoutMinutes(minutes: Int): Boolean
+
+    /** Диагностика: минимальный уровень журнала в файле и консоли. */
+    public suspend fun setLogLevel(level: LogLevel)
+
+    /** Диагностика: отправлять журнал на сервер для просмотра в Grafana. */
+    public suspend fun setLogSharingEnabled(enabled: Boolean)
 }

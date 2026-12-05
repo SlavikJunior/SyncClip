@@ -29,7 +29,9 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -58,7 +60,10 @@ internal class HistoryViewModel(
     val state: StateFlow<HistoryUiState> = _state.asStateFlow()
 
     private val _effect = Channel<HistoryEffect>(Channel.BUFFERED)
-    val effect: Flow<HistoryEffect> = _effect.receiveAsFlow()
+    val effect: Flow<HistoryEffect> =
+        _effect.receiveAsFlow().onEach {
+            AppLog.d(SECTION, "effect", "type" to it::class.simpleName)
+        }
 
     private val _query = MutableStateFlow("")
     private val _filter = MutableStateFlow(HistoryFilter.ALL)
@@ -81,6 +86,31 @@ internal class HistoryViewModel(
 
     init {
         AppLog.d(SECTION, "created")
+        state.onEach { snapshot ->
+            // Текст записей и поиска не логируем: только размеры и счётчики.
+            val dialog = snapshot.sendDialog
+            AppLog.state(
+                SECTION,
+                "ui",
+                "entries" to snapshot.entries.size,
+                "query" to AppLog.length(snapshot.query),
+                "filter" to snapshot.filter,
+                "categories" to snapshot.categories.size,
+                "category" to snapshot.selectedCategoryId,
+                "privacy" to snapshot.privacyMode,
+                "selected" to snapshot.selectedEntryId,
+                "total" to snapshot.totalCount,
+                "loading" to snapshot.isLoading,
+                "loadingMore" to snapshot.isLoadingMore,
+                "hasMore" to snapshot.hasMore,
+                "error" to (snapshot.error != null),
+                "sendTargets" to (dialog?.targets?.size ?: 0),
+                "sendSelected" to (dialog?.selectedIds?.size ?: 0),
+                "sendLoading" to (dialog?.isLoading ?: false),
+                "sendSending" to (dialog?.isSending ?: false),
+                "sendText" to AppLog.length(dialog?.text),
+            )
+        }.launchIn(viewModelScope)
         // Сначала показываем прошлый снимок первого экрана из ОЗУ (NFR < 50 мс),
         // затем Room присылает актуальную страницу и заменяет его.
         viewModelScope.launch { showCachedPage() }

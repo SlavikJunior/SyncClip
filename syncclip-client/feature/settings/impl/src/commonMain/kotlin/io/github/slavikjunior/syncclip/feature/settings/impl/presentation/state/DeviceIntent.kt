@@ -1,5 +1,6 @@
 package io.github.slavikjunior.syncclip.feature.settings.impl.presentation.state
 
+import io.github.slavikjunior.syncclip.core.platform.LogLevel
 import io.github.slavikjunior.syncclip.feature.settings.impl.domain.model.ArchiveFormat
 import io.github.slavikjunior.syncclip.feature.settings.impl.domain.model.DeviceKind
 
@@ -85,6 +86,17 @@ internal sealed interface DeviceIntent {
     data object OpenGuestDialog : DeviceIntent
 
     data object DismissGuestDialog : DeviceIntent
+
+    // ---- Диагностика ----
+
+    /** Минимальный уровень журнала; применяется сразу и сохраняется. */
+    data class SetLogLevel(val level: LogLevel) : DeviceIntent
+
+    /** Отправлять журнал на сервер (виден в Grafana). */
+    data object ToggleLogSharing : DeviceIntent
+
+    /** Экспорт среза журнала через системный диалог файлов. */
+    data object ExportLogs : DeviceIntent
 }
 
 /** Какой тумблер уведомлений переключили. */

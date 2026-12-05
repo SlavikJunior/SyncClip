@@ -11,6 +11,7 @@ import io.github.slavikjunior.syncclip.core.datastore.ClipboardSettings
 import io.github.slavikjunior.syncclip.core.datastore.ClipboardSettingsStore
 import io.github.slavikjunior.syncclip.core.datastore.NotificationSettings
 import io.github.slavikjunior.syncclip.core.datastore.SecuritySettings
+import io.github.slavikjunior.syncclip.core.platform.LogLevel
 import io.github.slavikjunior.syncclip.core.datastore.DeviceIdentity
 import io.github.slavikjunior.syncclip.core.datastore.DeviceIdentityStore
 import io.github.slavikjunior.syncclip.core.database.ClipboardEntryBytes
@@ -576,6 +577,14 @@ internal class FakeAppSettingsStore(
     override suspend fun setSessionTimeoutMinutes(minutes: Int): Boolean {
         update { it.copy(sessionTimeoutMinutes = minutes) }
         return true
+    }
+
+    override suspend fun setLogLevel(level: LogLevel) {
+        update { it.copy(logLevel = level) }
+    }
+
+    override suspend fun setLogSharingEnabled(enabled: Boolean) {
+        update { it.copy(logSharingEnabled = enabled) }
     }
 }
 

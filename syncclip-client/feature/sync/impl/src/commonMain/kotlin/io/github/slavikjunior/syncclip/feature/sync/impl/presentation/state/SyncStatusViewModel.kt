@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -40,13 +42,32 @@ internal class SyncStatusViewModel(
     val state: StateFlow<SyncStatusUiState> = _state.asStateFlow()
 
     private val _effect = Channel<SyncEffect>(Channel.BUFFERED)
-    val effect: Flow<SyncEffect> = _effect.receiveAsFlow()
+    val effect: Flow<SyncEffect> =
+        _effect.receiveAsFlow().onEach {
+            AppLog.d(SECTION, "effect", "type" to it::class.simpleName)
+        }
 
     private var devicesLoading = false
     private var devicesLoadedOnce = false
 
     init {
         AppLog.d(SECTION, "created")
+        state.onEach { snapshot ->
+            AppLog.state(
+                SECTION,
+                "ui",
+                "online" to snapshot.isOnline,
+                "autoInsert" to snapshot.autoInsert,
+                "lastText" to AppLog.fingerprint(snapshot.lastText),
+                "lastCaptureAt" to snapshot.lastCaptureAtMillis,
+                "peers" to snapshot.lanPeerCount,
+                "packets" to snapshot.packetCount,
+                "devices" to snapshot.devices.size,
+                "devicesLoading" to snapshot.isLoadingDevices,
+                "devicesError" to snapshot.devicesError,
+                "connection" to snapshot.connectionStatus,
+            )
+        }.launchIn(viewModelScope)
         viewModelScope.launch {
             settings.state.collect { current ->
                 _state.update {

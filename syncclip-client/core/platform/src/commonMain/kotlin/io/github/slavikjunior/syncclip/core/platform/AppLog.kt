@@ -1,10 +1,13 @@
 package io.github.slavikjunior.syncclip.core.platform
 
 import kotlin.concurrent.Volatile
+import kotlin.time.TimeSource
+import kotlinx.coroutines.sync.Mutex
 
 /**
  * Уровень записи журнала. Порядок объявления задаёт фильтрацию: всё, что ниже
- * [AppLog.minLevel], не форматируется и не пишется.
+ * [AppLog.minLevel], не форматируется и не пишется. [OFF] отключает журнал
+ * полностью и не используется как уровень отдельной записи.
  */
 public enum class LogLevel(public val letter: Char) {
     VERBOSE('V'),
@@ -12,6 +15,7 @@ public enum class LogLevel(public val letter: Char) {
     INFO('I'),
     WARN('W'),
     ERROR('E'),
+    OFF('O'),
 }
 
 /**
@@ -58,17 +62,62 @@ public object AppLog {
         println("${level.letter}/$TAG/$section: $message")
     }
 
+    // Приёмников может быть несколько: платформенный файл + удалённая отправка.
+    // Список копируется при изменении, а log() читает snapshot, поэтому
+    // добавление/удаление sink не требует блокировок на горячем пути.
     @Volatile
-    private var sink: LogSink = consoleSink
+    private var sinks: List<LogSink> = listOf(consoleSink)
 
     /** Минимальный уровень; по умолчанию DEBUG — рантайм-диагностика видна. */
     @Volatile
     public var minLevel: LogLevel = LogLevel.DEBUG
 
+    // Копия журнала в памяти нужна для экспорта из UI: файлы платформенные и
+    // их формат знает только sink, а отправить пользователю можно и свежий
+    // срез за текущий запуск. Буфер ограничен, чтобы долгая сессия не съела
+    // память; старые записи остаются в файле.
+    private const val MAX_BUFFER_CHARS: Int = 2_000_000
+    private val bufferLock = Mutex()
+    private var buffer = StringBuilder()
+    private val startedAt = TimeSource.Monotonic.markNow()
+
     public fun install(sink: LogSink, minLevel: LogLevel = LogLevel.DEBUG) {
-        this.sink = sink
+        this.sinks = listOf(sink)
         this.minLevel = minLevel
         i("AppLog", "installed", "sink" to sink::class.simpleName, "minLevel" to minLevel)
+    }
+
+    /** Добавляет приёмник (например, отправку клиентских логов на сервер). */
+    public fun addSink(sink: LogSink) {
+        if (sinks.any { it === sink }) return
+        sinks = sinks + sink
+        i("AppLog", "sink added", "sink" to sink::class.simpleName)
+    }
+
+    /** Убирает приёмник; остальные продолжают писать. */
+    public fun removeSink(sink: LogSink) {
+        if (sinks.none { it === sink }) return
+        sinks = sinks.filterNot { it === sink }
+        i("AppLog", "sink removed", "sink" to sink::class.simpleName)
+    }
+
+    /**
+     * Текстовый срез журнала текущего запуска для экспорта пользователем.
+     * Приёмник может быть недоступен (ранняя инициализация) — срез всё равно
+     * содержит записи, прошедшие через [log].
+     */
+    public fun exportText(): String {
+        val header = buildString {
+            appendLine("# SyncClip runtime log")
+            appendLine("# level=${minLevel.name}")
+            appendLine("# uptime=${startedAt.elapsedNow().inWholeMilliseconds}ms")
+        }
+        if (!bufferLock.tryLock()) return header + "# buffer busy, retry\n"
+        return try {
+            header + buffer.toString()
+        } finally {
+            bufferLock.unlock()
+        }
     }
 
     public fun isEnabled(level: LogLevel): Boolean = level.ordinal >= minLevel.ordinal
@@ -82,7 +131,26 @@ public object AppLog {
     ) {
         if (!isEnabled(level)) return
         val message = format(event, fields, error)
-        sink.write(level, section, message)
+        sinks.forEach { sink -> sink.write(level, section, message) }
+        appendToBuffer(level, section, message)
+    }
+
+    private fun appendToBuffer(level: LogLevel, section: String, message: String) {
+        if (!bufferLock.tryLock()) return
+        try {
+            val elapsed = startedAt.elapsedNow().inWholeMilliseconds
+            buffer.append('+').append(elapsed).append("ms ")
+                .append(level.letter).append('/').append(section).append(": ")
+                .append(message).append('\n')
+            if (buffer.length > MAX_BUFFER_CHARS) {
+                val cut = buffer.indexOf("\n", buffer.length - MAX_BUFFER_CHARS)
+                val drop = if (cut >= 0) cut + 1 else buffer.length
+                // На iOS у StringBuilder нет delete: заменяем буфер остатком.
+                buffer = StringBuilder(buffer.substring(drop))
+            }
+        } finally {
+            bufferLock.unlock()
+        }
     }
 
     public fun v(section: String, event: String, vararg fields: Pair<String, Any?>) {

@@ -3,6 +3,7 @@ package io.github.slavikjunior.syncclip.core.datastore
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import io.github.slavikjunior.syncclip.core.platform.LogLevel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.first
@@ -38,6 +39,9 @@ internal class AppSettingsPreferencesTest {
         // US-027/US-028: privacy mode выключен, автовыход — «никогда».
         assertFalse(settings.privacyMode)
         assertEquals(0, settings.sessionTimeoutMinutes)
+        // Бета-диагностика: полный DEBUG и отправка на сервер включены.
+        assertEquals(LogLevel.DEBUG, settings.logLevel)
+        assertTrue(settings.logSharingEnabled)
     }
 
     @Test
@@ -55,6 +59,35 @@ internal class AppSettingsPreferencesTest {
         assertFalse(store.setSessionTimeoutMinutes(1))
         assertFalse(store.setSessionTimeoutMinutes(-15))
         assertEquals(0, store.current().sessionTimeoutMinutes)
+    }
+
+    @Test
+    fun `log level is persisted and unknown value falls back to debug`() = runTest {
+        assertEquals(LogLevel.DEBUG, store.current().logLevel)
+        store.setLogLevel(LogLevel.VERBOSE)
+        assertEquals(LogLevel.VERBOSE, store.current().logLevel)
+
+        val raw = InMemoryPreferencesDataStore()
+        raw.updateData { preferences ->
+            preferences.toMutablePreferences().apply {
+                this[stringPreferencesKey("logging.level")] = "NOPE"
+            }
+        }
+        assertEquals(LogLevel.DEBUG, createAppSettingsStore(raw).current().logLevel)
+    }
+
+    @Test
+    fun `log sharing can be disabled and is persisted`() = runTest {
+        store.setLogSharingEnabled(false)
+        assertFalse(store.current().logSharingEnabled)
+
+        val raw = InMemoryPreferencesDataStore()
+        raw.updateData { preferences ->
+            preferences.toMutablePreferences().apply {
+                this[androidx.datastore.preferences.core.booleanPreferencesKey("logging.share")] = false
+            }
+        }
+        assertFalse(createAppSettingsStore(raw).current().logSharingEnabled)
     }
 
     @Test

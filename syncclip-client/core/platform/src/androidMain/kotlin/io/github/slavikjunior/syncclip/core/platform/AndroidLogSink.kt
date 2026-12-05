@@ -114,6 +114,8 @@ public class AndroidLogSink(
         LogLevel.INFO -> Log.INFO
         LogLevel.WARN -> Log.WARN
         LogLevel.ERROR -> Log.ERROR
+        // OFF не пропускается фильтром AppLog, поэтому сюда не попадает.
+        LogLevel.OFF -> Log.VERBOSE
     }
 
     public companion object {

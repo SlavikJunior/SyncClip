@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -32,6 +34,23 @@ internal class AuthViewModel(
     private val effects = Channel<AuthEffect>(Channel.BUFFERED)
 
     val effect: Flow<AuthEffect> = effects.receiveAsFlow()
+
+    init {
+        // Секреты в лог не попадают: только длина/хеш и служебные поля.
+        state.onEach { snapshot ->
+            AppLog.state(
+                SECTION,
+                "ui",
+                "email" to AppLog.length(snapshot.email),
+                "password" to AppLog.length(snapshot.password),
+                "mode" to snapshot.mode,
+                "submitting" to snapshot.isSubmitting,
+                "failure" to snapshot.failure,
+                "guestCode" to AppLog.length(snapshot.guestCode),
+                "joiningGuest" to snapshot.isJoiningGuest,
+            )
+        }.launchIn(viewModelScope)
+    }
 
     fun handleIntent(intent: AuthIntent) {
         AppLog.d(SECTION, "intent", "type" to intent::class.simpleName)

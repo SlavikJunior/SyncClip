@@ -15,6 +15,7 @@ kotlin {
             implementation(project(":core:platform"))
             implementation(project(":core:firebase"))
             implementation(project(":shared:model"))
+            implementation(project(":shared:network"))
             implementation(project(":feature:auth:api"))
             implementation(project(":feature:auth:impl"))
             implementation(project(":feature:history:api"))
@@ -44,6 +45,7 @@ kotlin {
             // из feature-модуля (INV-26).
             implementation(project(":core:database"))
             implementation(libs.ktor.client.cio)
+            implementation(libs.ktor.client.mock)
             implementation(libs.ktor.client.content.negotiation)
             implementation(libs.ktor.serialization.kotlinx.json)
         }

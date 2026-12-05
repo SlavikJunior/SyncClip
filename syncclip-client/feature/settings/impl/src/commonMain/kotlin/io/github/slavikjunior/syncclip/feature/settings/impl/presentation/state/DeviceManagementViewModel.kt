@@ -12,6 +12,8 @@ import io.github.slavikjunior.syncclip.core.platform.AppLog
 import io.github.slavikjunior.syncclip.core.platform.BiometricAuthenticator
 import io.github.slavikjunior.syncclip.core.platform.DocumentGateway
 import io.github.slavikjunior.syncclip.core.platform.FailureLog
+import io.github.slavikjunior.syncclip.core.platform.FileSaveResult
+import io.github.slavikjunior.syncclip.core.platform.LogLevel
 import io.github.slavikjunior.syncclip.core.platform.ignoreFailure
 import io.github.slavikjunior.syncclip.feature.settings.impl.domain.model.ArchiveExportOutcome
 import io.github.slavikjunior.syncclip.feature.settings.impl.domain.model.ArchiveFormat
@@ -29,6 +31,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -50,6 +54,8 @@ import syncclip.feature.settings.impl.generated.resources.settings_error_load
 import syncclip.feature.settings.impl.generated.resources.settings_guest_error
 import syncclip.feature.settings.impl.generated.resources.settings_limits_error
 import syncclip.feature.settings.impl.generated.resources.settings_limits_saved
+import syncclip.feature.settings.impl.generated.resources.settings_log_export_failed
+import syncclip.feature.settings.impl.generated.resources.settings_log_exported
 import syncclip.feature.settings.impl.generated.resources.settings_pause_started
 import syncclip.feature.settings.impl.generated.resources.settings_update_queued
 import syncclip.feature.settings.impl.generated.resources.settings_update_saved
@@ -72,7 +78,10 @@ internal class DeviceManagementViewModel(
     val state: StateFlow<DeviceManagementUiState> = _state.asStateFlow()
 
     private val _effect = Channel<DeviceEffect>(Channel.BUFFERED)
-    val effect: Flow<DeviceEffect> = _effect.receiveAsFlow()
+    val effect: Flow<DeviceEffect> =
+        _effect.receiveAsFlow().onEach {
+            AppLog.d(SECTION, "effect", "type" to it::class.simpleName)
+        }
 
     /** Один коллектор счётчика отложенных изменений на экран. */
     private var pendingObserved = false
@@ -80,6 +89,55 @@ internal class DeviceManagementViewModel(
     /** US-023 и FR-11.1: подписки на категории и паузу — тоже по одной. */
     private var categoriesObserved = false
     private var pauseObserved = false
+
+    init {
+        state.onEach { snapshot ->
+            // Токены приглашения и тексты категорий не логируем.
+            AppLog.state(
+                SECTION,
+                "ui",
+                "devices" to snapshot.devices.size,
+                "loading" to snapshot.isLoading,
+                "pending" to snapshot.pendingCount,
+                "editing" to snapshot.editingDeviceId,
+                "draftName" to AppLog.fingerprint(snapshot.draftName),
+                "draftIcon" to snapshot.draftIcon,
+                "error" to (snapshot.error != null),
+                "remove" to snapshot.removeDevice?.id,
+                "removing" to snapshot.isRemoving,
+                "autoStartSupported" to snapshot.autoStartSupported,
+                "autoStart" to snapshot.autoStartEnabled,
+                "autoStartBusy" to snapshot.isAutoStartBusy,
+                "maxEntries" to snapshot.maxEntriesInput,
+                "ttlHours" to snapshot.ttlHoursInput,
+                "maxBytesMb" to snapshot.maxBytesMbInput,
+                "limitsError" to (snapshot.limitsError != null),
+                "limitsSaving" to snapshot.isLimitsSaving,
+                "notifications" to snapshot.notifications,
+                "autoClear" to snapshot.autoClearSensitive,
+                "biometricAvailable" to snapshot.biometricAvailable,
+                "biometricLock" to snapshot.biometricLock,
+                "biometricTimeout" to snapshot.biometricTimeoutMinutes,
+                "documents" to snapshot.documentsSupported,
+                "archiveBusy" to snapshot.isArchiveBusy,
+                "exportDialog" to snapshot.exportDialogVisible,
+                "privacy" to snapshot.privacyMode,
+                "sessionTimeout" to snapshot.sessionTimeoutMinutes,
+                "pauseUntil" to snapshot.pauseUntilMillis,
+                "paused" to snapshot.isPaused,
+                "categories" to snapshot.categories.size,
+                "categoryDraft" to AppLog.length(snapshot.categoryDraft),
+                "categoryError" to (snapshot.categoryError != null),
+                "categoryBusy" to snapshot.isCategoryBusy,
+                "guestInvite" to (snapshot.guestInvite != null),
+                "guestBusy" to snapshot.isGuestBusy,
+                "guestError" to (snapshot.guestError != null),
+                "logLevel" to snapshot.logLevel,
+                "logSharing" to snapshot.logSharingEnabled,
+                "logExporting" to snapshot.isLogExporting,
+            )
+        }.launchIn(viewModelScope)
+    }
 
     fun handleIntent(intent: DeviceIntent) {
         AppLog.d(SECTION, "intent", "type" to intent::class.simpleName)
@@ -131,6 +189,9 @@ internal class DeviceManagementViewModel(
             is DeviceIntent.DeleteCategory -> deleteCategory(intent.id)
             DeviceIntent.OpenGuestDialog -> openGuestDialog()
             DeviceIntent.DismissGuestDialog -> _state.update { it.copy(guestInvite = null) }
+            is DeviceIntent.SetLogLevel -> setLogLevel(intent.level)
+            DeviceIntent.ToggleLogSharing -> setLogSharing(!_state.value.logSharingEnabled)
+            DeviceIntent.ExportLogs -> exportLogs()
         }
     }
 
@@ -441,6 +502,8 @@ internal class DeviceManagementViewModel(
             "biometricTimeout" to current.security.timeoutMinutes,
             "privacyMode" to current.privacyMode,
             "sessionTimeoutMinutes" to current.sessionTimeoutMinutes,
+            "logLevel" to current.logLevel,
+            "logSharing" to current.logSharingEnabled,
             "biometricAvailable" to (authenticator?.isAvailable == true),
         )
         _state.update {
@@ -453,6 +516,8 @@ internal class DeviceManagementViewModel(
                 documentsSupported = documents?.isSupported == true,
                 privacyMode = current.privacyMode,
                 sessionTimeoutMinutes = current.sessionTimeoutMinutes,
+                logLevel = current.logLevel,
+                logSharingEnabled = current.logSharingEnabled,
             )
         }
         ignoreFailure("DeviceManagementViewModel.biometrics") {
@@ -673,6 +738,74 @@ internal class DeviceManagementViewModel(
                 _state.update { it.copy(sessionTimeoutMinutes = minutes) }
             } else {
                 AppLog.w(SECTION, "setSessionTimeout not applied", "minutes" to minutes)
+            }
+        }
+    }
+
+    private fun setLogLevel(level: LogLevel) {
+        val store = appSettings
+        if (store == null) {
+            AppLog.w(SECTION, "setLogLevel ignored: settings store missing")
+            return
+        }
+        AppLog.i(SECTION, "setLogLevel start", "level" to level)
+        viewModelScope.launch {
+            val applied = runCatching { store.setLogLevel(level) }.isSuccess
+            if (applied) {
+                AppLog.minLevel = level
+                _state.update { it.copy(logLevel = level) }
+            } else {
+                AppLog.w(SECTION, "setLogLevel not applied", "level" to level)
+            }
+        }
+    }
+
+    private fun setLogSharing(enabled: Boolean) {
+        val store = appSettings
+        if (store == null) {
+            AppLog.w(SECTION, "setLogSharing ignored: settings store missing")
+            return
+        }
+        AppLog.i(SECTION, "setLogSharing start", "enabled" to enabled)
+        viewModelScope.launch {
+            val applied = runCatching { store.setLogSharingEnabled(enabled) }.isSuccess
+            if (applied) {
+                _state.update { it.copy(logSharingEnabled = enabled) }
+            } else {
+                AppLog.w(SECTION, "setLogSharing not applied", "enabled" to enabled)
+            }
+        }
+    }
+
+    private fun exportLogs() {
+        val gateway = documents
+        if (gateway == null || !gateway.isSupported) {
+            AppLog.w(SECTION, "exportLogs ignored: document picker unsupported")
+            return
+        }
+        AppLog.i(SECTION, "exportLogs start", "level" to _state.value.logLevel)
+        viewModelScope.launch {
+            _state.update { it.copy(isLogExporting = true) }
+            val fileName = "syncclip-logs-${nowMillis()}.txt"
+            val result = runCatching {
+                gateway.save(fileName, AppLog.exportText(), "text/plain")
+            }.getOrElse {
+                AppLog.w(SECTION, "exportLogs crashed", "type" to it::class.simpleName)
+                FileSaveResult.Failed
+            }
+            _state.update { it.copy(isLogExporting = false) }
+            AppLog.i(SECTION, "exportLogs outcome", "result" to result::class.simpleName)
+            when (result) {
+                is FileSaveResult.Saved -> _effect.send(
+                    DeviceEffect.ShowMessage(
+                        Res.string.settings_log_exported,
+                        listOf(result.location ?: fileName),
+                    ),
+                )
+                FileSaveResult.Cancelled -> Unit
+                FileSaveResult.Failed -> _effect.send(
+                    DeviceEffect.ShowMessage(Res.string.settings_log_export_failed),
+                )
             }
         }
     }

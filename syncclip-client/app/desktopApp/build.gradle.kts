@@ -8,7 +8,7 @@ plugins {
 }
 
 group = "io.github.slavikjunior.syncclip"
-version = "1.2.0"
+version = "1.3.0"
 
 kotlin {
     jvmToolchain(21)
@@ -26,7 +26,7 @@ compose.desktop {
             // Dmg остаётся основным (перетаскивание в Applications).
             targetFormats(TargetFormat.Dmg, TargetFormat.Pkg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "SyncClip"
-            packageVersion = "1.2.0"
+            packageVersion = "1.3.0"
         }
     }
 }

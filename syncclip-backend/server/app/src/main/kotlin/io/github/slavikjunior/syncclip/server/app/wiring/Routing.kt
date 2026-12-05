@@ -2,6 +2,7 @@ package io.github.slavikjunior.syncclip.server.app.wiring
 
 import io.github.slavikjunior.syncclip.server.app.health.healthRoutes
 import io.github.slavikjunior.syncclip.server.app.i18n.MessageCatalog
+import io.github.slavikjunior.syncclip.server.app.logging.clientLogRoutes
 import io.github.slavikjunior.syncclip.server.app.metrics.MetricsRegistry
 import io.github.slavikjunior.syncclip.server.app.metrics.metricsRoutes
 import io.github.slavikjunior.syncclip.server.contracts.metrics.MetricsSink
@@ -118,6 +119,10 @@ fun Application.configureRouting() {
         notificationRoutes(
             fcmRegistrationService = fcmRegistrationService,
             unreadFeedService = unreadFeedService,
+            deviceAuthenticator = deviceAuthenticator,
+            rateLimiter = rateLimiter,
+        )
+        clientLogRoutes(
             deviceAuthenticator = deviceAuthenticator,
             rateLimiter = rateLimiter,
         )

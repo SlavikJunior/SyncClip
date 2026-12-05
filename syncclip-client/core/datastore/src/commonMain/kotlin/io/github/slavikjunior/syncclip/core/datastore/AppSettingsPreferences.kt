@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import io.github.slavikjunior.syncclip.core.platform.AppLog
+import io.github.slavikjunior.syncclip.core.platform.LogLevel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
@@ -142,6 +143,16 @@ internal class AppSettingsPreferences(
         return true
     }
 
+    override suspend fun setLogLevel(level: LogLevel) {
+        AppLog.i("AppSettings", "write:logLevel", "level" to level)
+        dataStore.edit { preferences -> preferences[LOG_LEVEL] = level.name }
+    }
+
+    override suspend fun setLogSharingEnabled(enabled: Boolean) {
+        AppLog.i("AppSettings", "write:logSharing", "enabled" to enabled)
+        dataStore.edit { preferences -> preferences[LOG_SHARING] = enabled }
+    }
+
     private fun Preferences.toSettings(): AppSettings {
         val defaults = AppSettings()
         return AppSettings(
@@ -167,6 +178,10 @@ internal class AppSettingsPreferences(
             sessionTimeoutMinutes = this[SESSION_TIMEOUT_MINUTES]
                 ?.takeIf(AppSettingsRules::isValidSessionTimeout)
                 ?: AppSettings.DEFAULT_SESSION_TIMEOUT_MINUTES,
+            logLevel = this[LOG_LEVEL]
+                ?.let { stored -> LogLevel.entries.firstOrNull { it.name == stored } }
+                ?: AppSettings.DEFAULT_LOG_LEVEL,
+            logSharingEnabled = this[LOG_SHARING] ?: true,
         )
     }
 
@@ -189,5 +204,7 @@ internal class AppSettingsPreferences(
 
         val PRIVACY_MODE = booleanPreferencesKey("privacy.mode")
         val SESSION_TIMEOUT_MINUTES = intPreferencesKey("security.session_timeout_minutes")
+        val LOG_LEVEL = stringPreferencesKey("logging.level")
+        val LOG_SHARING = booleanPreferencesKey("logging.share")
     }
 }

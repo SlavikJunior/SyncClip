@@ -1,5 +1,7 @@
 package io.github.slavikjunior.syncclip.core.datastore
 
+import io.github.slavikjunior.syncclip.core.platform.LogLevel
+
 /**
  * Локальные настройки интерфейса и приватности (Phase 2).
  *
@@ -21,9 +23,16 @@ public data class AppSettings(
     val privacyMode: Boolean = false,
     /** US-028: автовыход после бездействия; `0` — никогда. */
     val sessionTimeoutMinutes: Int = DEFAULT_SESSION_TIMEOUT_MINUTES,
+    /** Диагностика: минимальный уровень журнала, применяется без перезапуска. */
+    val logLevel: LogLevel = DEFAULT_LOG_LEVEL,
+    /** Отправлять журнал на сервер для просмотра в Grafana. */
+    // Для бета-тестирования диагностика отправляется по умолчанию; пользователь
+    // может выключить это в настройках.
+    val logSharingEnabled: Boolean = true,
 ) {
     public companion object {
         public const val DEFAULT_SESSION_TIMEOUT_MINUTES: Int = 0
+        public val DEFAULT_LOG_LEVEL: LogLevel = LogLevel.DEBUG
     }
 }
 

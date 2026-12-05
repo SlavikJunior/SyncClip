@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -32,7 +34,33 @@ internal class StatisticsViewModel(
     val state: StateFlow<StatisticsUiState> = _state.asStateFlow()
 
     private val _effect = Channel<StatisticsEffect>(Channel.BUFFERED)
-    val effect: Flow<StatisticsEffect> = _effect.receiveAsFlow()
+    val effect: Flow<StatisticsEffect> =
+        _effect.receiveAsFlow().onEach {
+            AppLog.d(SECTION, "effect", "type" to it::class.simpleName)
+        }
+
+    init {
+        state.onEach { snapshot ->
+            // Сами тексты дублей не пишем — только размеры групп.
+            AppLog.state(
+                SECTION,
+                "ui",
+                "totalCopies" to snapshot.statistics.totalCopies,
+                "averagePerDay" to snapshot.statistics.averagePerDay,
+                "week" to snapshot.statistics.lastWeek.size,
+                "topDevices" to snapshot.statistics.topDevices.size,
+                "averageBytes" to snapshot.statistics.averageBytes,
+                "duplicates" to snapshot.duplicates.size,
+                "expanded" to AppLog.fingerprint(snapshot.expandedText),
+                "copies" to snapshot.copies.size,
+                "loading" to snapshot.isLoading,
+                "deleting" to snapshot.isDeleting,
+                "duplicatesLoaded" to snapshot.duplicatesLoaded,
+                "confirmDelete" to snapshot.confirmDelete,
+                "error" to (snapshot.error != null),
+            )
+        }.launchIn(viewModelScope)
+    }
 
     fun handleIntent(intent: StatisticsIntent) {
         AppLog.d(SECTION, "intent", "type" to intent::class.simpleName)

@@ -46,6 +46,7 @@ import org.koin.dsl.module
 fun main() {
     // Журнал ставится первым: Koin, DataStore и конвейер пишут уже в файл.
     AppLog.install(sink = JvmLogSink(), minLevel = LogLevel.DEBUG)
+    installCrashLogger()
     AppLog.i(
         "App",
         "process start",
@@ -155,6 +156,18 @@ fun main() {
     }
 }
 
+private fun installCrashLogger() {
+    val previous = Thread.getDefaultUncaughtExceptionHandler()
+    Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+        AppLog.e("Crash", "uncaught", error, "thread" to thread.name)
+        error.stackTrace.take(MAX_CRASH_FRAMES).forEach { frame ->
+            AppLog.e("Crash", "frame", error = null, "at" to frame)
+        }
+        previous?.uncaughtException(thread, error)
+    }
+}
+
 /** Минимальный размер окна Desktop (US-003): 800×600 dp при плотности 1.0. */
 private const val MIN_WINDOW_WIDTH_PX = 800
 private const val MIN_WINDOW_HEIGHT_PX = 600
+private const val MAX_CRASH_FRAMES = 16

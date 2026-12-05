@@ -8,6 +8,7 @@ import io.github.slavikjunior.syncclip.core.platform.BiometricAuthenticator
 import io.github.slavikjunior.syncclip.core.platform.DocumentGateway
 import io.github.slavikjunior.syncclip.core.platform.FileOpenResult
 import io.github.slavikjunior.syncclip.core.platform.FileSaveResult
+import io.github.slavikjunior.syncclip.core.platform.LogLevel
 import io.github.slavikjunior.syncclip.feature.settings.impl.data.repository.FakeDeviceRepository
 import io.github.slavikjunior.syncclip.feature.settings.impl.domain.model.ArchiveExportOutcome
 import io.github.slavikjunior.syncclip.feature.settings.impl.domain.model.ArchiveFormat
@@ -221,6 +222,14 @@ private class FakeAppSettingsStore : AppSettingsStore {
     override suspend fun setSessionTimeoutMinutes(minutes: Int): Boolean {
         values.value = values.value.copy(sessionTimeoutMinutes = minutes)
         return true
+    }
+
+    override suspend fun setLogLevel(level: LogLevel) {
+        values.value = values.value.copy(logLevel = level)
+    }
+
+    override suspend fun setLogSharingEnabled(enabled: Boolean) {
+        values.value = values.value.copy(logSharingEnabled = enabled)
     }
 }
 

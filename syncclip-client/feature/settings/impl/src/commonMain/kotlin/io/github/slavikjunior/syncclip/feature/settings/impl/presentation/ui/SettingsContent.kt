@@ -75,6 +75,7 @@ import syncclip.feature.settings.impl.generated.resources.settings_archive
 import syncclip.feature.settings.impl.generated.resources.settings_categories
 import syncclip.feature.settings.impl.generated.resources.settings_guest_add
 import syncclip.feature.settings.impl.generated.resources.settings_guest_add_hint
+import syncclip.feature.settings.impl.generated.resources.settings_logging
 import syncclip.feature.settings.impl.generated.resources.settings_notifications
 import syncclip.feature.settings.impl.generated.resources.settings_privacy
 import syncclip.feature.settings.impl.generated.resources.settings_security
@@ -198,6 +199,15 @@ internal fun SettingsContent(
                     biometricLock = state.biometricLock,
                     timeoutMinutes = state.biometricTimeoutMinutes,
                     sessionTimeoutMinutes = state.sessionTimeoutMinutes,
+                    onIntent = onIntent,
+                )
+
+                SectionHeader(title = stringResource(Res.string.settings_logging))
+                SettingsLoggingSection(
+                    logLevel = state.logLevel,
+                    logSharingEnabled = state.logSharingEnabled,
+                    documentsSupported = state.documentsSupported,
+                    isExporting = state.isLogExporting,
                     onIntent = onIntent,
                 )
 

@@ -78,6 +78,22 @@
     <string name="settings_auto_clear_sensitive">Автоочистка чувствительных данных</string>
     <string name="settings_auto_clear_sensitive_hint">Пароли и токены удаляются из истории через 5 минут</string>
 
+    <string name="settings_logging">Диагностика</string>
+    <string name="settings_log_level">Уровень логов</string>
+    <string name="settings_log_level_hint">Чем подробнее, тем больше файл и расход батареи</string>
+    <string name="settings_log_level_verbose">Подробный</string>
+    <string name="settings_log_level_debug">Отладочный</string>
+    <string name="settings_log_level_info">Информация</string>
+    <string name="settings_log_level_warn">Предупреждения</string>
+    <string name="settings_log_level_error">Ошибки</string>
+    <string name="settings_log_level_off">Выключены</string>
+    <string name="settings_log_share">Отправлять на сервер</string>
+    <string name="settings_log_share_hint">Загружать диагностику в панель разработчика (Grafana)</string>
+    <string name="settings_log_export">Экспорт логов</string>
+    <string name="settings_log_export_hint">Сохранить текстовый файл и отправить разработчику</string>
+    <string name="settings_log_export_action">Экспорт</string>
+    <string name="settings_log_exported">Логи сохранены: %1$s</string>
+    <string name="settings_log_export_failed">Не удалось сохранить файл логов</string>
     <string name="settings_security">Безопасность</string>
     <string name="settings_biometric_lock">Биометрическая блокировка</string>
     <string name="settings_biometric_lock_hint">Запрашивать Face ID или отпечаток после сворачивания приложения</string>

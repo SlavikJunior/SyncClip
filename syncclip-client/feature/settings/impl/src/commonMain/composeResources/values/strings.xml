@@ -78,6 +78,22 @@
     <string name="settings_auto_clear_sensitive">Auto-delete sensitive data</string>
     <string name="settings_auto_clear_sensitive_hint">Passwords and tokens are removed from history after 5 minutes</string>
 
+    <string name="settings_logging">Diagnostics</string>
+    <string name="settings_log_level">Log level</string>
+    <string name="settings_log_level_hint">More detail means larger files and more battery use</string>
+    <string name="settings_log_level_verbose">Verbose</string>
+    <string name="settings_log_level_debug">Debug</string>
+    <string name="settings_log_level_info">Info</string>
+    <string name="settings_log_level_warn">Warnings</string>
+    <string name="settings_log_level_error">Errors</string>
+    <string name="settings_log_level_off">Off</string>
+    <string name="settings_log_share">Send to server</string>
+    <string name="settings_log_share_hint">Upload diagnostics to the developer dashboard (Grafana)</string>
+    <string name="settings_log_export">Export logs</string>
+    <string name="settings_log_export_hint">Save a text file and send it to the developer</string>
+    <string name="settings_log_export_action">Export</string>
+    <string name="settings_log_exported">Logs saved: %1$s</string>
+    <string name="settings_log_export_failed">Could not save the log file</string>
     <string name="settings_security">Security</string>
     <string name="settings_biometric_lock">Biometric lock</string>
     <string name="settings_biometric_lock_hint">Require Face ID or fingerprint after the app was in background</string>

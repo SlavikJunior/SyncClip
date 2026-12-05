@@ -33,6 +33,7 @@ class SyncClipApplication : Application() {
             sink = AndroidLogSink(this),
             minLevel = if (BuildConfig.DEBUG) LogLevel.DEBUG else LogLevel.INFO,
         )
+        installCrashLogger()
         AppLog.i(
             "App",
             "process start",
@@ -66,4 +67,17 @@ class SyncClipApplication : Application() {
             )
         }
     }
+
+    private fun installCrashLogger() {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            AppLog.e("Crash", "uncaught", error, "thread" to thread.name)
+            error.stackTrace.take(MAX_CRASH_FRAMES).forEach { frame ->
+                AppLog.e("Crash", "frame", error = null, "at" to frame)
+            }
+            previous?.uncaughtException(thread, error)
+        }
+    }
 }
+
+private const val MAX_CRASH_FRAMES = 16

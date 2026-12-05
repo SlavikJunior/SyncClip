@@ -11,6 +11,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -34,6 +35,7 @@ import io.github.slavikjunior.syncclip.app.common.navigation.push
 import io.github.slavikjunior.syncclip.app.common.navigation.resetTo
 import io.github.slavikjunior.syncclip.app.common.navigation.rootRoute
 import io.github.slavikjunior.syncclip.app.common.runtime.AppSectionRequests
+import io.github.slavikjunior.syncclip.app.common.runtime.ClientLogUploader
 import io.github.slavikjunior.syncclip.app.common.runtime.SyncRuntime
 import io.github.slavikjunior.syncclip.app.common.ui.e2ee.E2eeUnlockScreen
 import io.github.slavikjunior.syncclip.app.common.ui.lock.BiometricLockScreen
@@ -99,6 +101,7 @@ public fun SyncClipApp() {
     val pushTokens: PushTokenSource = koinInject()
     val pushRegistrar: PushTokenRegistrar = koinInject()
     val runtime: SyncRuntime = koinInject()
+    val logUploader: ClientLogUploader = koinInject()
     val sectionRequests: AppSectionRequests = koinInject()
     val keyProvisioner: E2eeKeyProvisioner = koinInject()
     val lockoutStore: E2eeLockoutStore = koinInject()
@@ -154,7 +157,31 @@ public fun SyncClipApp() {
     LaunchedEffect(appSettingsStore) {
         appSettingsStore.state
             .catch { error -> FailureLog.report("SyncClipApp.sessionTimeout", error) }
-            .collect { settings -> sessionTimeoutMinutes = settings.sessionTimeoutMinutes }
+            .collect { settings ->
+                sessionTimeoutMinutes = settings.sessionTimeoutMinutes
+                // Уровень применяется без перезапуска: журнал должен стать
+                // подробным уже для следующего действия пользователя.
+                AppLog.i("AppRoot", "log level applied", "level" to settings.logLevel)
+                AppLog.minLevel = settings.logLevel
+                if (settings.logSharingEnabled) {
+                    // Сначала sink, затем воркер: addSink сам пишет событие,
+                    // но оно не должно потеряться до старта очереди.
+                    AppLog.addSink(logUploader)
+                    logUploader.start(scope)
+                } else {
+                    AppLog.removeSink(logUploader)
+                    logUploader.stop()
+                }
+            }
+    }
+
+    // Композиция может исчезнуть раньше процесса (например, тест или смена
+    // Activity): отправка не должна пережить UI и удерживать очередь.
+    DisposableEffect(logUploader) {
+        onDispose {
+            AppLog.removeSink(logUploader)
+            logUploader.stop()
+        }
     }
 
     // Любое взаимодействие сбрасывает таймер бездействия.

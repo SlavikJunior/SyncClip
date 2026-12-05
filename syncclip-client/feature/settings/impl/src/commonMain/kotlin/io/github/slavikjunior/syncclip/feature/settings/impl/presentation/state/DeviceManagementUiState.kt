@@ -4,6 +4,7 @@ import io.github.slavikjunior.syncclip.core.datastore.AppSettings
 import io.github.slavikjunior.syncclip.core.datastore.ClipboardSettings
 import io.github.slavikjunior.syncclip.core.datastore.NotificationSettings
 import io.github.slavikjunior.syncclip.core.datastore.SecuritySettings
+import io.github.slavikjunior.syncclip.core.platform.LogLevel
 import io.github.slavikjunior.syncclip.feature.settings.impl.domain.model.CategoryItem
 import io.github.slavikjunior.syncclip.feature.settings.impl.domain.model.DeviceItem
 import io.github.slavikjunior.syncclip.feature.settings.impl.domain.model.DeviceKind
@@ -57,6 +58,10 @@ internal data class DeviceManagementUiState(
     val guestInvite: GuestInvite? = null,
     val isGuestBusy: Boolean = false,
     val guestError: StringResource? = null,
+    // ---- Диагностика ----
+    val logLevel: LogLevel = AppSettings.DEFAULT_LOG_LEVEL,
+    val logSharingEnabled: Boolean = false,
+    val isLogExporting: Boolean = false,
 ) {
     private companion object {
         const val MEBIBYTE = 1024L * 1024L

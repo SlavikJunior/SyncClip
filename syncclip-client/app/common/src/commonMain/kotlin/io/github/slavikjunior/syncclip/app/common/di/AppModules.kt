@@ -6,6 +6,8 @@ import io.github.slavikjunior.syncclip.core.di.datastoreModule
 import io.github.slavikjunior.syncclip.core.di.firebaseModule
 import io.github.slavikjunior.syncclip.core.di.lanModule
 import io.github.slavikjunior.syncclip.app.common.runtime.AppSectionRequests
+import io.github.slavikjunior.syncclip.app.common.runtime.ClientLogUploader
+import io.github.slavikjunior.syncclip.app.common.runtime.HttpLogSender
 import io.github.slavikjunior.syncclip.app.common.runtime.SyncRuntime
 import io.github.slavikjunior.syncclip.core.di.networkModule
 import io.github.slavikjunior.syncclip.core.di.platformServicesModule
@@ -40,5 +42,6 @@ public fun appModules(platformContext: Any? = null): List<Module> = listOf(
 /** Состояние приложения вне Compose: фоновый runtime и запросы навигации. */
 private val runtimeModule: Module = module {
     single { AppSectionRequests() }
+    single { ClientLogUploader(sender = HttpLogSender(get()), session = get()) }
     single { SyncRuntime(sessionStore = get(), capture = get(), lan = get(), transport = get()) }
 }

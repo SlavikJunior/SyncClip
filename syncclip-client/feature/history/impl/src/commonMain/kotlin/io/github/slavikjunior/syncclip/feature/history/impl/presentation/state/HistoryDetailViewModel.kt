@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -31,6 +33,25 @@ internal class HistoryDetailViewModel(
 
     private val _effect = Channel<HistoryDetailEffect>(Channel.BUFFERED)
     val effect: Flow<HistoryDetailEffect> = _effect.receiveAsFlow()
+
+    init {
+        state.onEach { snapshot ->
+            val entry = snapshot.entry
+            AppLog.state(
+                SECTION,
+                "ui",
+                "entry" to entry?.id,
+                "text" to AppLog.fingerprint(entry?.text),
+                "type" to entry?.type,
+                "pinned" to (entry?.isPinned ?: false),
+                "favorite" to (entry?.isFavorite ?: false),
+                "source" to entry?.sourceDeviceId,
+                "loading" to snapshot.isLoading,
+                "categories" to snapshot.categories.size,
+                "assigned" to snapshot.assignedCategoryIds.size,
+            )
+        }.launchIn(viewModelScope)
+    }
 
     fun handleIntent(intent: HistoryDetailIntent) {
         AppLog.d(SECTION, "intent", "type" to intent::class.simpleName)
