@@ -14,6 +14,7 @@ internal class FakeFirebaseAuthGateway(
     var signInResult: FirebaseAuthResult = FirebaseAuthResult.Success(
         FirebaseUser(uid = "uid-1", email = "user@example.com"),
     ),
+    var githubResult: FirebaseAuthResult? = null,
     var token: String? = "firebase-id-token",
 ) : FirebaseAuthGateway {
 
@@ -32,6 +33,9 @@ internal class FakeFirebaseAuthGateway(
 
     override suspend fun signInWithGoogle(idToken: String, accessToken: String?): FirebaseAuthResult =
         signInResult
+
+    override suspend fun signInWithGithub(): FirebaseAuthResult =
+        githubResult ?: signInResult
 
     override suspend fun sendPasswordReset(email: String): FirebaseOperationResult =
         FirebaseOperationResult.Success

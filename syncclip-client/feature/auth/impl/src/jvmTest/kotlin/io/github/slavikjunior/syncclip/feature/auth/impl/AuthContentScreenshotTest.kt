@@ -50,6 +50,28 @@ class AuthContentScreenshotTest {
 
     @OptIn(ExperimentalTestApi::class)
     @Test
+    fun authSocialCompactLight() {
+        runDesktopComposeUiTest(width = 390, height = 844) {
+            setContent {
+                SyncClipTheme(theme = ThemeState(mode = ThemeMode.LIGHT)) {
+                    AuthContent(
+                        state = AuthUiState(
+                            email = "user@example.com",
+                            password = "correct horse",
+                            isGoogleSignInAvailable = true,
+                            isGithubSignInAvailable = true,
+                        ),
+                        onIntent = {},
+                        snackbarHostState = remember { SnackbarHostState() },
+                    )
+                }
+            }
+            onRoot().captureRoboImage("auth-social-compact-light.png")
+        }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
     fun authWideLight() {
         runDesktopComposeUiTest(width = 1280, height = 800) {
             setContent {

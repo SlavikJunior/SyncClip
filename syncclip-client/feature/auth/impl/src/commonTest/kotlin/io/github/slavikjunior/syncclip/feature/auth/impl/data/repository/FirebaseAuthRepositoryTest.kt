@@ -157,6 +157,17 @@ class FirebaseAuthRepositoryTest {
     }
 
     @Test
+    fun `github cancellation maps to cancelled without server auth`() = runTest {
+        gateway.githubResult = firebaseFailure(FirebaseAuthFailure.CANCELLED)
+
+        val result = repository.signInWithGithub()
+
+        assertEquals(AuthResult.Failure(AuthFailureReason.CANCELLED), result)
+        assertEquals(null, api.lastLogin)
+        assertEquals(null, sessionStore.saved)
+    }
+
+    @Test
     fun `server validation error maps to invalid input`() = runTest {
         gateway.signInResult = firebaseFailure(FirebaseAuthFailure.NOT_SUPPORTED)
         api.loginPasswordResult = Result.failure(

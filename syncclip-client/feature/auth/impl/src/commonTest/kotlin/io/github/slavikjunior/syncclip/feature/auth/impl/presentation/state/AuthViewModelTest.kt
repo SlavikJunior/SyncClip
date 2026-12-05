@@ -4,11 +4,13 @@ import app.cash.turbine.test
 import io.github.slavikjunior.syncclip.feature.auth.impl.domain.model.AuthFailureReason
 import io.github.slavikjunior.syncclip.feature.auth.impl.domain.model.AuthResult
 import io.github.slavikjunior.syncclip.feature.auth.impl.domain.repository.AuthRepository
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlin.test.AfterTest
@@ -17,6 +19,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AuthViewModelTest {
@@ -63,6 +66,83 @@ class AuthViewModelTest {
         assertFalse(viewModel.state.value.isSubmitting)
         assertEquals("", viewModel.state.value.password)
         assertEquals(1, repository.signInCalls)
+    }
+
+    @Test
+    fun `google sign in emits authenticated and clears busy`() = runTest {
+        val viewModel = AuthViewModel(repository)
+
+        viewModel.effect.test {
+            viewModel.handleIntent(AuthIntent.GoogleSignIn)
+            advanceUntilIdle()
+
+            assertEquals(AuthEffect.Authenticated, awaitItem())
+            cancelAndConsumeRemainingEvents()
+        }
+
+        assertEquals(1, repository.googleCalls)
+        assertFalse(viewModel.state.value.isSigningInWithGoogle)
+    }
+
+    @Test
+    fun `github sign in emits authenticated and clears busy`() = runTest {
+        val viewModel = AuthViewModel(repository)
+
+        viewModel.effect.test {
+            viewModel.handleIntent(AuthIntent.GithubSignIn)
+            advanceUntilIdle()
+
+            assertEquals(AuthEffect.Authenticated, awaitItem())
+            cancelAndConsumeRemainingEvents()
+        }
+
+        assertEquals(1, repository.githubCalls)
+        assertFalse(viewModel.state.value.isSigningInWithGithub)
+    }
+
+    @Test
+    fun `google sign in exposes busy state until result`() = runTest {
+        val gate = CompletableDeferred<AuthResult>()
+        repository.googleHandler = { gate.await() }
+        val viewModel = AuthViewModel(repository)
+        fillForm(viewModel)
+
+        viewModel.handleIntent(AuthIntent.GoogleSignIn)
+        runCurrent()
+
+        assertTrue(viewModel.state.value.isSigningInWithGoogle)
+        assertFalse(viewModel.state.value.canSubmit)
+
+        gate.complete(AuthResult.Failure(AuthFailureReason.UNKNOWN))
+        advanceUntilIdle()
+
+        assertFalse(viewModel.state.value.isSigningInWithGoogle)
+        assertEquals(AuthFailureReason.UNKNOWN, viewModel.state.value.failure)
+    }
+
+    @Test
+    fun `google cancellation clears busy without form error`() = runTest {
+        repository.result = AuthResult.Failure(AuthFailureReason.CANCELLED)
+        val viewModel = AuthViewModel(repository)
+
+        viewModel.handleIntent(AuthIntent.GoogleSignIn)
+        advanceUntilIdle()
+
+        assertEquals(1, repository.googleCalls)
+        assertFalse(viewModel.state.value.isSigningInWithGoogle)
+        assertNull(viewModel.state.value.failure)
+    }
+
+    @Test
+    fun `google sign in is ignored when unsupported`() = runTest {
+        val unsupported = FakeAuthRepository(supportsGoogleSignIn = false)
+        val viewModel = AuthViewModel(unsupported)
+
+        viewModel.handleIntent(AuthIntent.GoogleSignIn)
+        advanceUntilIdle()
+
+        assertEquals(0, unsupported.googleCalls)
+        assertFalse(viewModel.state.value.isGoogleSignInAvailable)
     }
 
     @Test
@@ -120,10 +200,20 @@ class AuthViewModelTest {
 }
 
 private class FakeAuthRepository(
+    override val supportsGoogleSignIn: Boolean = true,
+    override val supportsGithubSignIn: Boolean = true,
     var result: AuthResult = AuthResult.Success,
 ) : AuthRepository {
 
     var signInCalls: Int = 0
+
+    var googleCalls: Int = 0
+
+    var googleHandler: suspend () -> AuthResult = { result }
+
+    var githubCalls: Int = 0
+
+    var githubHandler: suspend () -> AuthResult = { result }
 
     override suspend fun signIn(email: String, password: String): AuthResult {
         signInCalls++
@@ -133,6 +223,16 @@ private class FakeAuthRepository(
     override suspend fun signUp(email: String, password: String): AuthResult = result
 
     override suspend fun signInWithGoogle(idToken: String, accessToken: String?): AuthResult = result
+
+    override suspend fun signInWithGoogle(): AuthResult {
+        googleCalls++
+        return googleHandler()
+    }
+
+    override suspend fun signInWithGithub(): AuthResult {
+        githubCalls++
+        return githubHandler()
+    }
 
     override suspend fun signOut() = Unit
 
