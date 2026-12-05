@@ -18,7 +18,7 @@ import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.request.acceptLanguage
 import io.ktor.server.request.contentType
 import io.ktor.server.response.header
-import io.ktor.server.response.respond
+import io.ktor.server.response.respondText
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerializationException
 import org.slf4j.LoggerFactory
@@ -49,7 +49,7 @@ fun Application.configureStatusPages(catalog: MessageCatalog) {
             } else {
                 logger.warn("request rejected callId=$requestId error=${cause.code.restCode}")
             }
-            call.respond(status, body)
+            call.respondErrorJson(status, body)
         }
 
         // 4xx от Ktor: битый JSON, пустое тело, неподдерживаемый Content-Type, огромное тело.
@@ -99,12 +99,12 @@ fun Application.configureStatusPages(catalog: MessageCatalog) {
 
         status(HttpStatusCode.NotFound) { call, status ->
             val message = catalog.message(ErrorCode.NOT_FOUND.restCode, catalog.locale(call.request.acceptLanguage()))
-            call.respond(status, ErrorResponse(ErrorCode.NOT_FOUND.restCode, message))
+            call.respondErrorJson(status, ErrorResponse(ErrorCode.NOT_FOUND.restCode, message))
         }
 
         status(HttpStatusCode.MethodNotAllowed) { call, status ->
             val message = catalog.message(ErrorCode.METHOD_NOT_ALLOWED.restCode, catalog.locale(call.request.acceptLanguage()))
-            call.respond(status, ErrorResponse(ErrorCode.METHOD_NOT_ALLOWED.restCode, message))
+            call.respondErrorJson(status, ErrorResponse(ErrorCode.METHOD_NOT_ALLOWED.restCode, message))
         }
 
         status(HttpStatusCode.UnsupportedMediaType) { call, status ->
@@ -112,7 +112,7 @@ fun Application.configureStatusPages(catalog: MessageCatalog) {
                 ErrorCode.UNSUPPORTED_MEDIA_TYPE.restCode,
                 catalog.locale(call.request.acceptLanguage()),
             )
-            call.respond(status, ErrorResponse(ErrorCode.UNSUPPORTED_MEDIA_TYPE.restCode, message))
+            call.respondErrorJson(status, ErrorResponse(ErrorCode.UNSUPPORTED_MEDIA_TYPE.restCode, message))
         }
     }
 }
@@ -124,9 +124,25 @@ private suspend fun respondError(
     details: Map<String, String>? = null,
 ) {
     val message = catalog.message(code.restCode, catalog.locale(call.request.acceptLanguage()))
-    call.respond(
+    call.respondErrorJson(
         HttpStatusCode.fromValue(code.httpStatus),
         ErrorResponse(code.restCode, message, details = details?.ifEmpty { null }),
+    )
+}
+
+/**
+ * Ошибки пишем как готовый JSON, минуя ContentNegotiation: при
+ * `Accept: text/event-stream` (SSE) и других не-JSON Accept клиент иначе
+ * получил бы 406 вместо реального 403/401.
+ */
+private suspend fun io.ktor.server.application.ApplicationCall.respondErrorJson(
+    status: HttpStatusCode,
+    body: ErrorResponse,
+) {
+    respondText(
+        text = ServerJson.encodeToString(ErrorResponse.serializer(), body),
+        contentType = ContentType.Application.Json,
+        status = status,
     )
 }
 
