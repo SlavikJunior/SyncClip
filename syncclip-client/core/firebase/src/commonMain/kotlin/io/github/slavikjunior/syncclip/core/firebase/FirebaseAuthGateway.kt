@@ -20,8 +20,25 @@ interface FirebaseAuthGateway {
 
     suspend fun signInWithEmail(email: String, password: String): FirebaseAuthResult
 
+    /** Поддерживает ли платформа системный вход Google (Credential Manager / GoogleSignIn). */
+    val supportsGoogleSignIn: Boolean get() = false
+
     /** Вход по Google ID token (Android Credential Manager / iOS GoogleSignIn). */
     suspend fun signInWithGoogle(idToken: String, accessToken: String? = null): FirebaseAuthResult
+
+    /**
+     * Вход Google без заранее полученного токена: платформа сама открывает
+     * системный диалог. По умолчанию не поддерживается — UI такую кнопку скрывает.
+     */
+    suspend fun signInWithGoogle(): FirebaseAuthResult =
+        FirebaseAuthResult.Failure(FirebaseAuthFailure.NOT_SUPPORTED)
+
+    /** Поддерживает ли платформа вход через GitHub OAuth. */
+    val supportsGithubSignIn: Boolean get() = false
+
+    /** Вход через GitHub: платформа открывает OAuth-браузер и отдаёт токен Firebase. */
+    suspend fun signInWithGithub(): FirebaseAuthResult =
+        FirebaseAuthResult.Failure(FirebaseAuthFailure.NOT_SUPPORTED)
 
     suspend fun sendPasswordReset(email: String): FirebaseOperationResult
 

@@ -14,5 +14,7 @@ enum class FirebaseAuthFailure {
     EMAIL_NOT_VERIFIED,
     NETWORK,
     NOT_SUPPORTED,
+    /** Пользователь закрыл системный диалог OAuth. */
+    CANCELLED,
     UNKNOWN,
 }

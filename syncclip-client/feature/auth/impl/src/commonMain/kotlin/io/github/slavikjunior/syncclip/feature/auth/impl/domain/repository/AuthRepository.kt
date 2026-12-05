@@ -1,5 +1,6 @@
 package io.github.slavikjunior.syncclip.feature.auth.impl.domain.repository
 
+import io.github.slavikjunior.syncclip.feature.auth.impl.domain.model.AuthFailureReason
 import io.github.slavikjunior.syncclip.feature.auth.impl.domain.model.AuthResult
 
 /**
@@ -16,6 +17,20 @@ internal interface AuthRepository {
 
     /** Вход по Google ID token (Android Credential Manager, iOS GoogleSignIn). */
     suspend fun signInWithGoogle(idToken: String, accessToken: String? = null): AuthResult
+
+    /** Доступен ли нативный Google-вход на текущей платформе. */
+    val supportsGoogleSignIn: Boolean get() = false
+
+    /** Получает Google ID token у платформы и входит через Firebase. */
+    suspend fun signInWithGoogle(): AuthResult =
+        AuthResult.Failure(AuthFailureReason.NOT_SUPPORTED)
+
+    /** Доступен ли нативный GitHub-вход на текущей платформе. */
+    val supportsGithubSignIn: Boolean get() = false
+
+    /** Открывает GitHub OAuth у платформы и входит через Firebase. */
+    suspend fun signInWithGithub(): AuthResult =
+        AuthResult.Failure(AuthFailureReason.NOT_SUPPORTED)
 
     suspend fun signOut()
 

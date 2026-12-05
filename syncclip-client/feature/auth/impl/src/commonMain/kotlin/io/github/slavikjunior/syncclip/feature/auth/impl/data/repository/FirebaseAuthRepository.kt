@@ -53,6 +53,18 @@ internal class FirebaseAuthRepository(
     override suspend fun signInWithGoogle(idToken: String, accessToken: String?): AuthResult =
         authenticate(block = { gateway.signInWithGoogle(idToken, accessToken) })
 
+    override val supportsGoogleSignIn: Boolean
+        get() = gateway.supportsGoogleSignIn
+
+    override suspend fun signInWithGoogle(): AuthResult =
+        authenticate(block = { gateway.signInWithGoogle() })
+
+    override val supportsGithubSignIn: Boolean
+        get() = gateway.supportsGithubSignIn
+
+    override suspend fun signInWithGithub(): AuthResult =
+        authenticate(block = { gateway.signInWithGithub() })
+
     override suspend fun signOut() {
         gateway.signOut()
         sessionStore.clear()
@@ -188,6 +200,7 @@ private fun FirebaseAuthFailure.toReason(): AuthFailureReason = when (this) {
     FirebaseAuthFailure.EMAIL_NOT_VERIFIED -> AuthFailureReason.EMAIL_NOT_VERIFIED
     FirebaseAuthFailure.NETWORK -> AuthFailureReason.NETWORK
     FirebaseAuthFailure.NOT_SUPPORTED -> AuthFailureReason.NOT_SUPPORTED
+    FirebaseAuthFailure.CANCELLED -> AuthFailureReason.CANCELLED
     FirebaseAuthFailure.UNKNOWN -> AuthFailureReason.UNKNOWN
 }
 

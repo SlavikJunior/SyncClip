@@ -17,6 +17,12 @@ internal class IosFirebaseAuthGateway(
     private val bridge: () -> IosFirebaseBridgeDelegate? = IosFirebaseBridge::delegateOrNull,
 ) : FirebaseAuthGateway {
 
+    override val supportsGoogleSignIn: Boolean
+        get() = bridge() != null
+
+    override val supportsGithubSignIn: Boolean
+        get() = bridge() != null
+
     override val authState: Flow<FirebaseUser?> = callbackFlow {
         val delegate = bridge() ?: run {
             trySend(null)
@@ -56,6 +62,18 @@ internal class IosFirebaseAuthGateway(
         } ?: FirebaseAuthResult.Failure(FirebaseAuthFailure.NETWORK)
     }
 
+    override suspend fun signInWithGoogle(): FirebaseAuthResult = delegateOrFailure { delegate ->
+        awaitCallback(timeoutMillis = SOCIAL_TIMEOUT_MILLIS) { completion ->
+            delegate.signInWithGoogleAccount(completion = completion)
+        } ?: FirebaseAuthResult.Failure(FirebaseAuthFailure.NETWORK)
+    }
+
+    override suspend fun signInWithGithub(): FirebaseAuthResult = delegateOrFailure { delegate ->
+        awaitCallback(timeoutMillis = SOCIAL_TIMEOUT_MILLIS) { completion ->
+            delegate.signInWithGithub(completion = completion)
+        } ?: FirebaseAuthResult.Failure(FirebaseAuthFailure.NETWORK)
+    }
+
     override suspend fun sendPasswordReset(email: String): FirebaseOperationResult {
         val delegate = bridge() ?: return FirebaseOperationResult.Failure(FirebaseAuthFailure.NOT_SUPPORTED)
         return awaitCallback { completion ->
@@ -92,8 +110,9 @@ internal class IosFirebaseAuthGateway(
 
 /** Ожидание ответа Swift-реализации без ручного `DispatchQueue`. */
 private suspend fun <T> awaitCallback(
+    timeoutMillis: Long = AUTH_TIMEOUT_MILLIS,
     call: ((T) -> Unit) -> Unit,
-): T? = withTimeoutOrNull(AUTH_TIMEOUT_MILLIS) {
+): T? = withTimeoutOrNull(timeoutMillis) {
     suspendCancellableCoroutine { continuation ->
         call { value ->
             if (continuation.isActive) continuation.resume(value)
@@ -103,3 +122,6 @@ private suspend fun <T> awaitCallback(
 
 /** Сколько ждём ответа Swift-моста, прежде чем считать операцию неудачной. */
 private const val AUTH_TIMEOUT_MILLIS = 30_000L
+
+/** OAuth-браузер живёт дольше: пользователь вводит логин и 2FA. */
+private const val SOCIAL_TIMEOUT_MILLIS = 5 * 60_000L

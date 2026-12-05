@@ -15,6 +15,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -37,6 +38,8 @@ import syncclip.feature.auth.impl.generated.resources.auth_email
 import syncclip.feature.auth.impl.generated.resources.auth_guest_code
 import syncclip.feature.auth.impl.generated.resources.auth_guest_hint
 import syncclip.feature.auth.impl.generated.resources.auth_guest_join
+import syncclip.feature.auth.impl.generated.resources.auth_google_continue
+import syncclip.feature.auth.impl.generated.resources.auth_github_continue
 import syncclip.feature.auth.impl.generated.resources.auth_guest_title
 import syncclip.feature.auth.impl.generated.resources.auth_password
 import syncclip.feature.auth.impl.generated.resources.auth_sign_in
@@ -74,6 +77,40 @@ internal fun AuthContent(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(modifier = Modifier.height(8.dp))
+
+            if (state.isGoogleSignInAvailable) {
+                OutlinedButton(
+                    onClick = { onIntent(AuthIntent.GoogleSignIn) },
+                    enabled = state.canSignInWithGoogle,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (state.isSigningInWithGoogle) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        Text(text = stringResource(Res.string.auth_google_continue))
+                    }
+                }
+            }
+
+            if (state.isGithubSignInAvailable) {
+                OutlinedButton(
+                    onClick = { onIntent(AuthIntent.GithubSignIn) },
+                    enabled = state.canSignInWithGithub,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (state.isSigningInWithGithub) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        Text(text = stringResource(Res.string.auth_github_continue))
+                    }
+                }
+            }
 
             OutlinedTextField(
                 value = state.email,

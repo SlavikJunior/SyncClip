@@ -1,6 +1,8 @@
 import UIKit
 import FirebaseCore
+import FirebaseAuth
 import FirebaseMessaging
+import GoogleSignIn
 import UserNotifications
 import ComposeApp
 
@@ -15,6 +17,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         FirebaseApp.configure()
+        if let clientID = FirebaseApp.app()?.options.clientID {
+            GIDSignIn.sharedInstance.configuration = GIDConfiguration(clientID: clientID)
+        }
 
         let bridge = FirebaseBridge()
         FirebaseBridge.shared = bridge
@@ -24,6 +29,17 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         UNUserNotificationCenter.current().delegate = self
         application.registerForRemoteNotifications()
         return true
+    }
+
+    func application(
+        _ app: UIApplication,
+        open url: URL,
+        options: [UIApplication.OpenURLOptionsKey: Any] = [:]
+    ) -> Bool {
+        if GIDSignIn.sharedInstance.handle(url) {
+            return true
+        }
+        return Auth.auth().canHandle(url)
     }
 
     /// APNs-токен конвертируется в FCM автоматически после установки `apnsToken`.

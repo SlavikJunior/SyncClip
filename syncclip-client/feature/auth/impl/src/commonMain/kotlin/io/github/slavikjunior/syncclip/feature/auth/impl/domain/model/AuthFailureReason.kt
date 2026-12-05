@@ -10,5 +10,6 @@ internal enum class AuthFailureReason {
     EMAIL_NOT_VERIFIED,
     NETWORK,
     NOT_SUPPORTED,
+    CANCELLED,
     UNKNOWN,
 }

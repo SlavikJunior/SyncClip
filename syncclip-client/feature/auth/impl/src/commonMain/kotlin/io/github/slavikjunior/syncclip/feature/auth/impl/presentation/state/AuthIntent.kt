@@ -11,6 +11,10 @@ internal sealed interface AuthIntent {
 
     data object ToggleMode : AuthIntent
 
+    data object GoogleSignIn : AuthIntent
+
+    data object GithubSignIn : AuthIntent
+
     /** US-025: гостевой код из QR/ссылки. */
     data class GuestCodeChanged(val value: String) : AuthIntent
 
