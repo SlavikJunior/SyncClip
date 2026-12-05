@@ -3,6 +3,7 @@ package io.github.slavikjunior.syncclip.server.app.plugins
 import io.github.slavikjunior.syncclip.server.contracts.util.UuidV7
 import io.github.slavikjunior.syncclip.server.core.config.AppConfig
 import io.github.slavikjunior.syncclip.server.core.config.AppEnvironment
+import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.server.application.Application
 import io.ktor.server.application.install
@@ -11,6 +12,7 @@ import io.ktor.server.plugins.callid.CallId
 import io.ktor.server.plugins.callid.callId
 import io.ktor.server.plugins.calllogging.CallLogging
 import io.ktor.server.plugins.compression.Compression
+import io.ktor.server.plugins.compression.excludeContentType
 import io.ktor.server.plugins.compression.gzip
 import io.ktor.server.plugins.defaultheaders.DefaultHeaders
 import io.ktor.server.request.httpMethod
@@ -47,6 +49,8 @@ fun Application.configureHttpPlugins(config: AppConfig) {
 
     install(Compression) {
         gzip()
+        // gzip-прокси буферизует SSE и ломает доставку heartbeat/событий.
+        excludeContentType(ContentType.Text.EventStream)
     }
 
     install(RequestBodyLimit) {
