@@ -1,5 +1,6 @@
 import SwiftUI
 import ComposeApp
+import GoogleSignIn
 
 struct ComposeView: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIViewController {
@@ -21,6 +22,9 @@ struct SyncClipApp: App {
         WindowGroup {
             ComposeView()
                 .ignoresSafeArea(.keyboard)
+                .onOpenURL { url in
+                    GIDSignIn.sharedInstance.handle(url)
+                }
         }
     }
 }

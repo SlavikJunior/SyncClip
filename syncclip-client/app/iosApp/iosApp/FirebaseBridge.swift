@@ -2,6 +2,7 @@ import Foundation
 import UIKit
 import FirebaseAuth
 import FirebaseMessaging
+import GoogleSignIn
 import UserNotifications
 import ComposeApp
 
@@ -73,6 +74,54 @@ final class FirebaseBridge: NSObject, IosFirebaseBridgeDelegate, MessagingDelega
                 completion(FirebaseAuthResultSuccess(user: Self.toAppUser(result.user)))
             } catch {
                 completion(FirebaseAuthResultFailure(reason: Self.map(error)))
+            }
+        }
+    }
+
+    func signInWithGoogleAccount(completion: @escaping (FirebaseAuthResult) -> Void) {
+        Task { @MainActor in
+            guard let presenter = Self.topViewController() else {
+                completion(FirebaseAuthResultFailure(reason: .unknown))
+                return
+            }
+            do {
+                let result = try await GIDSignIn.sharedInstance.signIn(withPresenting: presenter)
+                guard let idToken = result.user.idToken?.tokenString else {
+                    completion(FirebaseAuthResultFailure(reason: .unknown))
+                    return
+                }
+                let credential = GoogleAuthProvider.credential(
+                    withIDToken: idToken,
+                    accessToken: result.user.accessToken.tokenString
+                )
+                let authResult = try await Auth.auth().signIn(with: credential)
+                completion(FirebaseAuthResultSuccess(user: Self.toAppUser(authResult.user)))
+            } catch {
+                completion(FirebaseAuthResultFailure(reason: Self.mapGoogle(error)))
+            }
+        }
+    }
+
+    func signInWithGithub(completion: @escaping (FirebaseAuthResult) -> Void) {
+        let provider = OAuthProvider(providerID: "github.com")
+        provider.scopes = ["user:email"]
+        provider.getCredentialWith(nil) { credential, error in
+            if let error {
+                completion(FirebaseAuthResultFailure(reason: Self.map(error)))
+                return
+            }
+            guard let credential else {
+                completion(FirebaseAuthResultFailure(reason: .unknown))
+                return
+            }
+            Auth.auth().signIn(with: credential) { result, error in
+                if let error {
+                    completion(FirebaseAuthResultFailure(reason: Self.map(error)))
+                } else if let user = result?.user {
+                    completion(FirebaseAuthResultSuccess(user: Self.toAppUser(user)))
+                } else {
+                    completion(FirebaseAuthResultFailure(reason: .unknown))
+                }
             }
         }
     }
@@ -163,9 +212,33 @@ final class FirebaseBridge: NSObject, IosFirebaseBridgeDelegate, MessagingDelega
             return .network
         case .operationNotAllowed:
             return .notSupported
+        case .webContextCancelled:
+            return .cancelled
         default:
             return .unknown
         }
+    }
+
+    private static func mapGoogle(_ error: Error) -> FirebaseAuthFailure {
+        let nsError = error as NSError
+        // GIDSignInErrorCode.canceled = -5; константа стабильна между версиями SDK.
+        if nsError.domain == kGIDSignInErrorDomain, nsError.code == -5 {
+            return .cancelled
+        }
+        return .unknown
+    }
+
+    private static func topViewController() -> UIViewController? {
+        let scene = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive }
+        guard var top = scene?.windows.first(where: \.isKeyWindow)?.rootViewController else {
+            return nil
+        }
+        while let presented = top.presentedViewController {
+            top = presented
+        }
+        return top
     }
 }
 

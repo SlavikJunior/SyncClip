@@ -14,6 +14,9 @@ kotlin {
         androidMain.dependencies {
             api(libs.firebase.auth)
             api(libs.firebase.messaging)
+            implementation(libs.androidx.credentials)
+            implementation(libs.androidx.credentials.play.services.auth)
+            implementation(libs.googleid)
         }
     }
 }

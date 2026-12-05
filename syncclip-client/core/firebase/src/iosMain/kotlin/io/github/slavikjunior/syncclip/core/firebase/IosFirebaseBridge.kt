@@ -36,6 +36,12 @@ public interface IosFirebaseBridgeDelegate {
         completion: (FirebaseAuthResult) -> Unit,
     )
 
+    /** Интерактивный Google-вход: SDK сам открывает системный диалог. */
+    fun signInWithGoogleAccount(completion: (FirebaseAuthResult) -> Unit)
+
+    /** Интерактивный GitHub OAuth через Firebase SDK. */
+    fun signInWithGithub(completion: (FirebaseAuthResult) -> Unit)
+
     fun sendPasswordReset(
         email: String,
         completion: (FirebaseOperationResult) -> Unit,

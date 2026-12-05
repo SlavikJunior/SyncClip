@@ -13,6 +13,7 @@ import io.github.slavikjunior.syncclip.app.android.documents.ActivityDocumentGat
 import io.github.slavikjunior.syncclip.app.android.documents.AndroidDocumentGateway
 import io.github.slavikjunior.syncclip.app.android.security.AndroidBiometricAuthenticator
 import io.github.slavikjunior.syncclip.app.common.ui.SyncClipApp
+import io.github.slavikjunior.syncclip.core.firebase.AndroidFirebaseAuthGateway
 import io.github.slavikjunior.syncclip.core.platform.AppLog
 import io.github.slavikjunior.syncclip.core.platform.BiometricAuthenticator
 import org.koin.core.context.loadKoinModules
@@ -39,6 +40,8 @@ class MainActivity : ComponentActivity() {
         // Файловый диалог живёт за стабильным фасадом: ViewModel переживает
         // поворот, а launcher — нет.
         ActivityDocumentGatewayProvider.attach(documents)
+        // Credential Manager показывает системный диалог только из Activity.
+        AndroidFirebaseAuthGateway.attachActivity(this)
         val biometrics = AndroidBiometricAuthenticator(this)
         loadKoinModules(
             module {
@@ -51,6 +54,11 @@ class MainActivity : ComponentActivity() {
         setContent {
             SyncClipApp()
         }
+    }
+
+    override fun onDestroy() {
+        AndroidFirebaseAuthGateway.detachActivity(this)
+        super.onDestroy()
     }
 
     /** Android 13+: без разрешения FCM-уведомления не показываются (FR-1.5). */
