@@ -34,7 +34,9 @@ class SseForbiddenBeforeStreamTest {
                 routing {
                     val deny =
                         createRouteScopedPlugin("DenySse") {
-                            onCall { throw ForbiddenException(ErrorCode.FORBIDDEN_FOR_GUEST) }
+                            // Боевая фаза: `onCall` (Plugins) выполняется раньше
+                            // аутентификации и видит пустой principal.
+                            onCallValidators { throw ForbiddenException(ErrorCode.FORBIDDEN_FOR_GUEST) }
                         }
                     sse("/v1/notifications/stream") {
                         // Пустой поток: если onCall не сработает, ответ будет 200 и закроется.

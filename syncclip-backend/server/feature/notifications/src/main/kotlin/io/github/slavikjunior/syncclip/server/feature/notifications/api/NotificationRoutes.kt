@@ -93,7 +93,13 @@ internal fun Route.notificationStreamRoute(
 ) {
     val streamAccess =
         createRouteScopedPlugin("NotificationStreamAccess") {
-            onCall { call ->
+            // Проверка обязана идти ПОСЛЕ аутентификации: `onCall` выполняется
+            // в фазе Plugins, а JWT-провайдер — в Validators, и `principal`
+            // ещё пуст. Из-за этого SSE всегда отвечал 401 `token_invalid`
+            // при валидном токене, а клиент уходил в вечный reconnect.
+            // `onCallValidators` — фаза для auth/rate-limit проверок, в ней
+            // родительские маршруты (`authenticate`) уже отработали.
+            onCallValidators { call ->
                 val context = resolveContext(call)
                 ensureNotificationStreamAccess(context)
                 call.attributes.put(notificationStreamContextKey, context)
