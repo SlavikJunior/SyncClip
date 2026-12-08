@@ -12,3 +12,7 @@ internal data class CanaryAttemptRequest(val success: Boolean)
 
 @Serializable
 internal data class CanaryAttemptResponse(val remainingAttempts: Int)
+
+/** Тело ошибки `GET /v1/auth/canary` (`docs/API_SPEC.yaml` → `Error`). */
+@Serializable
+internal data class CanaryErrorDto(val error: String)

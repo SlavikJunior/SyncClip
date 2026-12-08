@@ -116,6 +116,30 @@ internal class KtorE2eeKeyProvisionerTest {
     }
 
     @Test
+    fun `unexplained 404 does not enroll a new canary`() = runTest {
+        // Старый сервер/прокси без маршрута: тело не ошибка API. Регистрировать
+        // canary вслепую нельзя — ключ разойдётся с другими устройствами.
+        var posted = false
+        val engine = MockEngine { request ->
+            when (request.url.encodedPath) {
+                "/v1/auth/canary" -> if (request.method.value == "GET") {
+                    respond("not found", HttpStatusCode.NotFound)
+                } else {
+                    posted = true
+                    respond("", HttpStatusCode.Created)
+                }
+
+                else -> respond("", HttpStatusCode.NotFound)
+            }
+        }
+
+        val result = provisioner(engine).unlock("fresh-password")
+
+        assertIs<E2eeUnlockResult.Unavailable>(result)
+        assertTrue(!posted, "canary не должна регистрироваться при неясном 404")
+    }
+
+    @Test
     fun `network failure is reported as unavailable`() = runTest {
         val engine = MockEngine { throw IllegalStateException("offline") }
 

@@ -88,11 +88,21 @@ internal class KtorE2eeKeyProvisioner(
     ): E2eeUnlockResult {
         val response = client.get("$CANARY_PATH")
         val body = response.bodyAsText()
-        AppLog.d("E2eeUnlock", "canary fetched", "status" to response.status.value, "allowEnroll" to allowEnroll)
-        if (response.status.value == 404 && allowEnroll) {
+        if (response.status.value == 404) {
+            // 404 бывает не только «канарейки нет»: старый сервер без маршрута,
+            // прокси, неверный base URL. Регистрировать ключ вслепую нельзя —
+            // иначе устройство заведёт canary под другим мастер-паролем и
+            // разойдётся с остальными. Доверяем только явному коду ошибки.
+            val errorCode = runCatching { json.decodeFromString<CanaryErrorDto>(body).error }.getOrNull()
+            AppLog.d("E2eeUnlock", "canary fetched", "status" to 404, "error" to errorCode)
+            if (errorCode != CANARY_ERROR_NOT_FOUND || !allowEnroll) {
+                AppLog.w("E2eeUnlock", "canary endpoint unusable: unexpected 404", "error" to errorCode)
+                return E2eeUnlockResult.Unavailable("canary endpoint mismatch")
+            }
             AppLog.i("E2eeUnlock", "canary missing: enrolling first device")
             return enroll(key)
         }
+        AppLog.d("E2eeUnlock", "canary fetched", "status" to response.status.value)
         if (!response.status.isSuccess()) {
             AppLog.w("E2eeUnlock", "canary unavailable", "status" to response.status.value)
             return E2eeUnlockResult.Unavailable("HTTP ${response.status.value}")
@@ -208,6 +218,8 @@ internal class KtorE2eeKeyProvisioner(
     private companion object {
         const val CANARY_PATH = "v1/auth/canary"
         const val CANARY_PREFIX = "syncclip-canary-"
+        /** Код ошибки сервера (`ErrorResponse.error`), подтверждающий отсутствие canary. */
+        const val CANARY_ERROR_NOT_FOUND = "canary_not_found"
 
         /** Предел клиентской блокировки: сутки. Дольше — это уже «сломано». */
         const val MAX_LOCKOUT_SECONDS = 24L * 60L * 60L
