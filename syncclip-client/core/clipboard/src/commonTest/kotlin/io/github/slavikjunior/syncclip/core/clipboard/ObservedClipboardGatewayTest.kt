@@ -97,6 +97,24 @@ internal class ObservedClipboardGatewayTest {
     }
 
     @Test
+    fun `repeated callbacks for one programmatic write are all ignored`() = runTest {
+        val system = FakeSystemClipboard()
+        val gateway = gateway(system)
+        val received = collectCopies(gateway)
+
+        // Android присылает OnPrimaryClipChanged дважды на один setPrimaryClip:
+        // второй callback приходит уже после подавления первого.
+        gateway.insert("remote text")
+        system.publish("remote text")
+        runCurrent()
+        clock.advance(12)
+        system.publish("remote text")
+        runCurrent()
+
+        assertTrue(received.isEmpty(), "повторный callback той же вставки — не копирование пользователя")
+    }
+
+    @Test
     fun `same text after the echo window is a real copy`() = runTest {
         val system = FakeSystemClipboard()
         val gateway = gateway(system)

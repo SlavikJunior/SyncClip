@@ -62,18 +62,34 @@ internal class ClipboardGatewayEdgeCasesTest {
     }
 
     @Test
-    fun `echo mark is consumed by the first event only`() = runTest {
+    fun `second platform callback for one insertion is not a user copy`() = runTest {
+        val gateway = gateway()
+        val copies = collectCopies(gateway)
+
+        // Android присылает OnPrimaryClipChanged дважды на один setPrimaryClip;
+        // второй callback приходит уже после подавления первого и не должен
+        // превращаться в копирование пользователя.
+        gateway.insert("hello")
+        clipboard.publish("hello")
+        runCurrent()
+        clock.advance(20)
+        clipboard.publish("hello")
+        runCurrent()
+
+        assertTrue(copies.isEmpty(), "оба callback'а относятся к одной вставке")
+    }
+
+    @Test
+    fun `same text copied by the user after the echo window is accepted`() = runTest {
         val gateway = gateway()
         val copies = collectCopies(gateway)
 
         gateway.insert("hello")
-        clipboard.publish("hello")
-        runCurrent()
-        // Второе событие с тем же текстом — уже осознанное копирование.
+        clock.advance(2_001)
         clipboard.publish("hello")
         runCurrent()
 
-        assertEquals(1, copies.size, "метка эха одноразовая")
+        assertEquals(listOf("hello"), copies.map { it.text })
     }
 
     @Test
