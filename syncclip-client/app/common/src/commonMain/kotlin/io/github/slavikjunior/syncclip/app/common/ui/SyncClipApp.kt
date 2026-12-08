@@ -30,6 +30,7 @@ import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
+import io.github.slavikjunior.syncclip.app.common.di.AppScopeQualifier
 import io.github.slavikjunior.syncclip.app.common.navigation.AppNavSavedState
 import io.github.slavikjunior.syncclip.app.common.navigation.push
 import io.github.slavikjunior.syncclip.app.common.navigation.resetTo
@@ -68,6 +69,7 @@ import io.github.slavikjunior.syncclip.feature.settings.impl.settingsNavEntry
 import io.github.slavikjunior.syncclip.feature.settings.api.navigation.StatisticsRoute
 import io.github.slavikjunior.syncclip.feature.sync.api.E2eeKeyProvisioner
 import io.github.slavikjunior.syncclip.feature.sync.impl.syncNavEntry
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
@@ -223,9 +225,12 @@ public fun SyncClipApp() {
 
     // Конвейер живёт вне Compose (на Desktop окно можно скрыть в трей).
     // Desktop `main` запускает его раньше; повторный старт идемпотентен.
+    // Scope — процессный (`appScope`), а не композиции: уничтожение Activity
+    // или пересоздание окна не должно останавливать синхронизацию.
+    val appScope: CoroutineScope = koinInject(AppScopeQualifier)
     LaunchedEffect(Unit) {
         AppLog.d("AppRoot", "runtime start requested")
-        runtime.start(this)
+        runtime.start(appScope)
     }
 
     // Ключ выводится из мастер-пароля на сессию; при выходе его нельзя оставлять.

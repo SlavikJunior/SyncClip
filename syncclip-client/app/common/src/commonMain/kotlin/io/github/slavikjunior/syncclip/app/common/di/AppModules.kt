@@ -15,7 +15,12 @@ import io.github.slavikjunior.syncclip.feature.auth.impl.authModule
 import io.github.slavikjunior.syncclip.feature.history.impl.historyModule
 import io.github.slavikjunior.syncclip.feature.settings.impl.settingsModule
 import io.github.slavikjunior.syncclip.feature.sync.impl.syncModule
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import org.koin.core.module.Module
+import org.koin.core.qualifier.Qualifier
+import org.koin.core.qualifier.named
 import org.koin.dsl.module
 
 /**
@@ -39,9 +44,19 @@ public fun appModules(platformContext: Any? = null): List<Module> = listOf(
     runtimeModule,
 )
 
+/**
+ * Область жизни процесса для фонового конвейера.
+ *
+ * Рантайм нельзя запускать на scope композиции: на Android уничтожение
+ * Activity (Back, смена конфигурации с пересозданием) отменяло бы WS, LAN и
+ * захват — синхронизация умирала бы вместе с экраном.
+ */
+public val AppScopeQualifier: Qualifier = named("appScope")
+
 /** Состояние приложения вне Compose: фоновый runtime и запросы навигации. */
 private val runtimeModule: Module = module {
     single { AppSectionRequests() }
     single { ClientLogUploader(sender = HttpLogSender(get()), session = get()) }
+    single(AppScopeQualifier) { CoroutineScope(SupervisorJob() + Dispatchers.Default) }
     single { SyncRuntime(sessionStore = get(), capture = get(), lan = get(), transport = get()) }
 }
