@@ -141,7 +141,11 @@ public class SyncClipHttpClient(
             // (512 КиБ + base64 + JSON). Без лимита скомпрометированный relay
             // или прокси может прислать кадр в сотни мегабайт, и клиент упадёт
             // по OOM до того, как применит проверку размера после расшифровки.
-            maxFrameSize = MAX_FRAME_BYTES
+            // OkHttp таких движков не умеет и падает на одном только
+            // объявлении лимита — там полагаемся на проверку после расшифровки.
+            if (supportsWebSocketFrameLimit) {
+                maxFrameSize = MAX_FRAME_BYTES
+            }
             // Ping заставляет мёртвое соединение «отвалиться» по таймауту:
             // без него переподключение в `SyncTransport` не запускается.
             pingIntervalMillis = WS_PING_INTERVAL_MILLIS
